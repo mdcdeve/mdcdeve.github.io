@@ -74,49 +74,71 @@
     "medical": "security",
     "housekeeping": "security",
     "recycling": "security",
-    "cathedral": "lobby"
+    "cathedral": "lobby",
+    "laundry": "security"
   },
   "agents": {
-    "calm": {
+    "worker": {
       "x": 0,
       "y": 0,
-      "w": 24,
-      "h": 40,
+      "w": 28,
+      "h": 42,
+      "frames": 4
+    },
+    "resident": {
+      "x": 0,
+      "y": 42,
+      "w": 28,
+      "h": 42,
+      "frames": 4
+    },
+    "mom": {
+      "x": 0,
+      "y": 84,
+      "w": 28,
+      "h": 42,
+      "frames": 4
+    },
+    "mom_kid": {
+      "x": 0,
+      "y": 126,
+      "w": 28,
+      "h": 42,
       "frames": 4
     },
     "annoyed": {
       "x": 0,
-      "y": 40,
-      "w": 24,
-      "h": 40,
+      "y": 168,
+      "w": 28,
+      "h": 42,
       "frames": 4
     },
     "furious": {
       "x": 0,
-      "y": 80,
-      "w": 24,
-      "h": 40,
+      "y": 210,
+      "w": 28,
+      "h": 42,
       "frames": 4
     },
     "vip": {
       "x": 0,
-      "y": 120,
-      "w": 24,
-      "h": 40,
+      "y": 252,
+      "w": 28,
+      "h": 42,
       "frames": 4
     },
     "security": {
       "x": 0,
-      "y": 160,
-      "w": 24,
-      "h": 40,
+      "y": 294,
+      "w": 28,
+      "h": 42,
       "frames": 4
     },
     "housekeeper": {
       "x": 0,
-      "y": 200,
-      "w": 24,
-      "h": 40,
+      "y": 336,
+      "w": 28,
+      "h": 42,
       "frames": 4
     }
   },
@@ -124,44 +146,92 @@
     "std_closed": {
       "x": 0,
       "y": 0,
-      "w": 36,
-      "h": 36
+      "w": 48,
+      "h": 48
     },
     "std_open": {
       "x": 0,
-      "y": 36,
-      "w": 36,
-      "h": 36
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "std_shaft": {
+      "x": 0,
+      "y": 96,
+      "w": 48,
+      "h": 48
     },
     "svc_closed": {
-      "x": 36,
+      "x": 48,
       "y": 0,
-      "w": 36,
-      "h": 36
+      "w": 48,
+      "h": 48
     },
     "svc_open": {
-      "x": 36,
-      "y": 36,
-      "w": 36,
-      "h": 36
+      "x": 48,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "svc_shaft": {
+      "x": 48,
+      "y": 96,
+      "w": 48,
+      "h": 48
     },
     "exp_closed": {
-      "x": 72,
+      "x": 96,
       "y": 0,
-      "w": 36,
-      "h": 36
+      "w": 48,
+      "h": 48
     },
     "exp_open": {
-      "x": 72,
-      "y": 36,
-      "w": 36,
-      "h": 36
+      "x": 96,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "exp_shaft": {
+      "x": 96,
+      "y": 96,
+      "w": 48,
+      "h": 48
     },
     "motor": {
-      "x": 108,
+      "x": 144,
       "y": 0,
-      "w": 36,
-      "h": 36
+      "w": 48,
+      "h": 48
+    },
+    "scaffolding": {
+      "x": 144,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "skybridge": {
+      "x": 144,
+      "y": 96,
+      "w": 48,
+      "h": 48
+    },
+    "dbl_closed": {
+      "x": 192,
+      "y": 0,
+      "w": 48,
+      "h": 48
+    },
+    "dbl_open": {
+      "x": 192,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "dbl_shaft": {
+      "x": 192,
+      "y": 96,
+      "w": 48,
+      "h": 48
     }
   },
   "roomsDeluxe": {
@@ -197,5 +267,192 @@
     "retail": "office",
     "partyhall": "restaurant",
     "theater": "restaurant"
+  },
+  "fastfood": [
+    {
+      "id": "burger",
+      "icon": "\ud83c\udf54",
+      "name": "Burger Shack",
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "pizza",
+      "icon": "\ud83c\udf55",
+      "name": "Slice O' Heaven Pizza",
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "sushi",
+      "icon": "\ud83c\udf63",
+      "name": "Sakura Sushi Bar",
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "cafe",
+      "icon": "\u2615",
+      "name": "Bean & Steam Caf\u00e9",
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "icecream",
+      "icon": "\ud83c\udf68",
+      "name": "Scoops Ice Cream Parlor",
+      "x": 0,
+      "y": 320,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "taco",
+      "icon": "\ud83c\udf2e",
+      "name": "El Sol Taco Cantina",
+      "x": 0,
+      "y": 400,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "noodle",
+      "icon": "\ud83c\udf5c",
+      "name": "Golden Wok Noodle Bar",
+      "x": 0,
+      "y": 480,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "deli",
+      "icon": "\ud83e\udd6a",
+      "name": "Corner Deli & Sub Shop",
+      "x": 0,
+      "y": 560,
+      "w": 320,
+      "h": 80
+    }
+  ],
+  "fastfoodDeluxe": [
+    {
+      "id": "burger",
+      "deluxeName": "Gourmet Burger Bistro",
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "pizza",
+      "deluxeName": "Trattoria Wood-Fired Pizza",
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "sushi",
+      "deluxeName": "Sakura Omakase Lounge",
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "cafe",
+      "deluxeName": "Parisian Espresso Salon",
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "icecream",
+      "deluxeName": "Grand Victorian Gelateria",
+      "x": 0,
+      "y": 320,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "taco",
+      "deluxeName": "Hacienda Tapas Cantina",
+      "x": 0,
+      "y": 400,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "noodle",
+      "deluxeName": "Imperial Dragon Noodle House",
+      "x": 0,
+      "y": 480,
+      "w": 320,
+      "h": 80
+    },
+    {
+      "id": "deli",
+      "deluxeName": "Artisanal Charcuterie & Bakery",
+      "x": 0,
+      "y": 560,
+      "w": 320,
+      "h": 80
+    }
+  ],
+  "roomsExtra": {
+    "parking_garage": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "subway": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "gym": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "arcade": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "extraAliases": {
+    "parking_space": "parking_garage",
+    "parking_ramp": "parking_garage",
+    "subway": "subway",
+    "gym": "gym",
+    "arcade": "arcade"
+  },
+  "slabs": {
+    "above": {
+      "x": 0,
+      "y": 0,
+      "w": 160,
+      "h": 48
+    },
+    "basement": {
+      "x": 0,
+      "y": 48,
+      "w": 160,
+      "h": 48
+    }
   }
 }
