@@ -2,7 +2,7 @@
   "meta": {
     "style": "Classic 90s SimTower 16-bit Pixel Art",
     "repo": "https://github.com/mdcdeve/mdcdeve.github.io",
-    "baseUrl": "https://mdcdeve.github.io/assets/skytower/"
+    "baseUrl": "https://mdcdeve.github.io/skytower/assets/"
   },
   "rooms": {
     "office": {
@@ -80,44 +80,44 @@
     "calm": {
       "x": 0,
       "y": 0,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "w": 24,
+      "h": 40,
+      "frames": 4
     },
     "annoyed": {
       "x": 0,
-      "y": 20,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "y": 40,
+      "w": 24,
+      "h": 40,
+      "frames": 4
     },
     "furious": {
       "x": 0,
-      "y": 40,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "y": 80,
+      "w": 24,
+      "h": 40,
+      "frames": 4
     },
     "vip": {
       "x": 0,
-      "y": 60,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "y": 120,
+      "w": 24,
+      "h": 40,
+      "frames": 4
     },
     "security": {
       "x": 0,
-      "y": 80,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "y": 160,
+      "w": 24,
+      "h": 40,
+      "frames": 4
     },
     "housekeeper": {
       "x": 0,
-      "y": 100,
-      "w": 12,
-      "h": 20,
-      "frames": 2
+      "y": 200,
+      "w": 24,
+      "h": 40,
+      "frames": 4
     }
   },
   "transit": {
@@ -163,5 +163,39 @@
       "w": 36,
       "h": 36
     }
+  },
+  "roomsDeluxe": {
+    "office": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "condo": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "restaurant": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "hotel_suite": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "deluxeAliases": {
+    "fastfood": "restaurant",
+    "hotel_single": "hotel_suite",
+    "hotel_twin": "hotel_suite",
+    "retail": "office",
+    "partyhall": "restaurant",
+    "theater": "restaurant"
   }
 }
