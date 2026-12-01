@@ -10,6 +10,88 @@
 </head>
 <body class="relative w-screen h-screen overflow-hidden">
 
+<!-- RETRO 90s ASSET PRELOAD OVERLAY -->
+<div id="preload-overlay" class="fixed inset-0 z-50 bg-slate-950/95 flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
+  <div class="text-lg font-extrabold tracking-tight text-white">SkyTower <span class="text-sky-400">Architect</span></div>
+  <div class="w-64 h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+    <div id="preload-bar" class="h-full bg-gradient-to-r from-sky-400 to-amber-400 transition-all duration-150" style="width:15%"></div>
+  </div>
+  <div id="preload-label" class="mono text-[11px] text-slate-400">Loading 90s pixel-art sprite sheets...</div>
+</div>
+
+<!-- OPENING TITLE SCREEN OVERLAY -->
+<div id="title-screen" class="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+  <div class="glass-panel rounded-2xl w-full max-w-xl p-5 sm:p-6 space-y-4 my-auto border border-sky-400/30">
+    <!-- Header with Pixel Crest -->
+    <div class="flex items-center gap-3.5 pb-3 border-b border-slate-700/70">
+      <img id="title-emblem" src="https://mdcdeve.github.io/skytower/assets/ui_emblem.png" alt="SkyTower Crest" class="w-14 h-14 rounded-xl border-2 border-amber-400/60 shadow-lg object-cover shrink-0" style="image-rendering: pixelated;">
+      <div class="min-w-0">
+        <div class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">SkyTower <span class="text-sky-400">Architect</span></div>
+        <div class="text-xs text-slate-300">Classic 90s Vertical Skyscraper &amp; Elevator Logistics Simulation</div>
+      </div>
+    </div>
+
+    <!-- Tower Name -->
+    <div>
+      <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1">Tower Name</label>
+      <input id="ts-tower-name" type="text" maxlength="24" value="SkyTower" placeholder="Name your skyscraper..." class="w-full bg-slate-900/90 border border-slate-600 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-sky-400">
+    </div>
+
+    <!-- Difficulty Selector -->
+    <div>
+      <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">Difficulty</label>
+      <div class="grid grid-cols-3 gap-2">
+        <button data-diff="sandbox" class="ts-diff-btn btn-hud rounded-xl p-2 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-emerald-300">🎨 Sandbox</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">$10M • All Unlocked</div>
+        </button>
+        <button data-diff="normal" class="ts-diff-btn btn-hud active rounded-xl p-2 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-sky-200">🏢 Normal</div>
+          <div class="text-[10px] text-slate-300 mt-0.5">$2.2M • Classic Sim</div>
+        </button>
+        <button data-diff="tycoon" class="ts-diff-btn btn-hud rounded-xl p-2 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-amber-300">🔥 Tycoon</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">$1.25M • Strict &amp; Tough</div>
+        </button>
+      </div>
+    </div>
+
+    <!-- Map Type Selector -->
+    <div>
+      <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">City Map &amp; Lot Type</label>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <button data-map="downtown" class="ts-map-btn btn-hud active rounded-xl p-2.5 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-white">🏙️ Downtown</div>
+          <div class="text-[10px] text-slate-300 mt-0.5">B10 Depth • +15% Office Rent</div>
+        </button>
+        <button data-map="resort" class="ts-map-btn btn-hud rounded-xl p-2.5 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-cyan-300">🏖️ Waterfront</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">B4 Water Table • +25% Hotels</div>
+        </button>
+        <button data-map="bedrock" class="ts-map-btn btn-hud rounded-xl p-2.5 text-left bg-slate-800/80">
+          <div class="text-xs font-bold text-amber-200">🚇 Metro Hub</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">-25% Basements • +20% Retail</div>
+        </button>
+      </div>
+    </div>
+
+    <!-- Primary Launch Actions -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+      <button id="ts-start-new" class="py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg transition">▶ Start New Tower</button>
+      <button id="ts-continue-save" class="py-2.5 px-4 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm transition">💾 Continue Saved Tower</button>
+    </div>
+
+    <!-- Presets & JSON Import -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70 text-[11px]">
+      <div class="flex flex-wrap gap-1.5">
+        <button id="ts-preset-3star" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-semibold">🏙️ 3★ Sky Lobby</button>
+        <button id="ts-preset-5star" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-semibold">🚇 5★ Metropolis</button>
+      </div>
+      <button id="ts-import-json" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold">📂 Load JSON File</button>
+    </div>
+  </div>
+</div>
+
 <!-- MAIN GAME CANVAS -->
 <canvas id="game-canvas"></canvas>
 
@@ -19,10 +101,10 @@
   <div class="glass-panel rounded-xl px-3 py-1.5 flex items-center gap-3 pointer-events-auto flex-wrap">
     <div class="flex items-center gap-1.5 pr-2 border-r border-slate-700/70">
       <img id="hud-emblem" src="https://mdcdeve.github.io/skytower/assets/ui_emblem.png" alt="SkyTower Emblem" class="w-8 h-8 rounded-lg shadow border border-amber-400/50 object-cover" style="image-rendering: pixelated;">
-      <div class="leading-tight hidden sm:block">
-        <div class="text-xs font-bold tracking-tight text-white">SkyTower</div>
-        <div class="text-[10px] text-slate-400">Architect Sim</div>
-      </div>
+      <button id="btn-rename-tower" class="leading-tight hidden sm:block text-left hover:opacity-85 transition" title="Click to Rename Tower &amp; Manage Floor Bookmarks">
+        <div id="hud-tower-name" class="text-xs font-bold tracking-tight text-white max-w-[110px] truncate">SkyTower</div>
+        <div class="text-[10px] text-slate-400">Rename / Pins</div>
+      </button>
     </div>
 
     <!-- Cash -->
@@ -47,6 +129,14 @@
     <button id="btn-open-stars" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-400/30 hover:bg-amber-500/20 transition" title="View Star Rating Progression">
       <span id="hud-stars" class="text-amber-400 text-xs sm:text-sm tracking-tight">&#9733;&#9734;&#9734;&#9734;&#9734;</span>
       <span id="hud-tier-label" class="text-[10px] font-semibold text-amber-200 hidden md:inline">1-Star</span>
+    </button>
+
+    <!-- Live Tower Need / Demand Bars (Work, Live, Food, Fun) -->
+    <button id="btn-open-demand" class="hidden lg:flex items-end gap-1.5 pl-2.5 border-l border-slate-700/60 hover:opacity-90 transition" title="Live Demand: Work, Living, Food, Entertainment (Click for Details)">
+      <div class="flex flex-col items-center gap-0.5"><div class="w-2.5 h-6 bg-slate-800 rounded-sm overflow-hidden flex items-end"><div id="dem-work" class="w-full bg-blue-400 transition-all" style="height:65%"></div></div><span class="text-[8px] text-slate-400 font-bold">W</span></div>
+      <div class="flex flex-col items-center gap-0.5"><div class="w-2.5 h-6 bg-slate-800 rounded-sm overflow-hidden flex items-end"><div id="dem-live" class="w-full bg-emerald-400 transition-all" style="height:60%"></div></div><span class="text-[8px] text-slate-400 font-bold">L</span></div>
+      <div class="flex flex-col items-center gap-0.5"><div class="w-2.5 h-6 bg-slate-800 rounded-sm overflow-hidden flex items-end"><div id="dem-food" class="w-full bg-orange-400 transition-all" style="height:70%"></div></div><span class="text-[8px] text-slate-400 font-bold">F</span></div>
+      <div class="flex flex-col items-center gap-0.5"><div class="w-2.5 h-6 bg-slate-800 rounded-sm overflow-hidden flex items-end"><div id="dem-fun" class="w-full bg-fuchsia-400 transition-all" style="height:55%"></div></div><span class="text-[8px] text-slate-400 font-bold">E</span></div>
     </button>
   </div>
 
@@ -79,9 +169,15 @@
       <option value="traffic">Heatmap: Traffic / Wait</option>
       <option value="noise">Heatmap: Noise</option>
       <option value="service">Heatmap: Services</option>
+      <option value="food_reach">Heatmap: Food Reach</option>
+      <option value="fun_reach">Heatmap: Fun Reach</option>
+      <option value="amenity_reach">Heatmap: Amenity Reach</option>
     </select>
     <button id="btn-gfx-mode" class="btn-hud active px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800/80 text-amber-300" title="Toggle Graphics: GitHub Pages Live Art / Vector">GitHub Art</button>
     <button id="btn-minimap" class="btn-hud active px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-slate-200" title="Toggle Tower Minimap (M)">&#128506;</button>
+    <button id="btn-directory" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-sky-300" title="Tenant Directory &amp; Citizen Bios">&#128203;</button>
+    <button id="btn-photo" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-emerald-300" title="Full-Tower PNG Photo Export">&#128248;</button>
+    <button id="btn-achievements" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-amber-300" title="Achievements &amp; Challenges">&#127942;</button>
     <button id="btn-events" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-slate-200" title="Trigger / View Events">&#9889;</button>
     <button id="btn-saveload" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-slate-200" title="Save / Load JSON">&#128190;</button>
     <button id="btn-audio" class="btn-hud px-2 py-1 rounded-lg text-xs bg-slate-800/80 text-slate-200" title="Mute / Unmute Sound">&#128266;</button>
@@ -119,6 +215,8 @@
     <button data-jump="sky" class="cam-jump btn-hud w-8 h-7 rounded-lg bg-slate-800/80 text-[10px] font-semibold text-amber-300" title="Jump to Sky Lobby (15F)">15F</button>
     <button data-jump="lobby" class="cam-jump btn-hud w-8 h-7 rounded-lg bg-slate-800/80 text-[10px] font-semibold text-emerald-300" title="Jump to Main Lobby (1F)">1F</button>
     <button data-jump="base" class="cam-jump btn-hud w-8 h-7 rounded-lg bg-slate-800/80 text-[10px] font-semibold text-slate-300" title="Jump to Basements (B1-B10)">B5</button>
+    <div class="w-6 border-t border-slate-700/80 my-0.5"></div>
+    <button id="btn-bookmarks" class="btn-hud w-8 h-7 rounded-lg bg-amber-500/20 border-amber-400/40 text-xs text-amber-300" title="Floor Bookmarks &amp; Tower Name">&#9733;</button>
   </div>
 </div>
 
@@ -159,6 +257,7 @@
       <button data-cat="services" class="cat-tab btn-hud px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-200 whitespace-nowrap">&#128737; Services</button>
       <button data-cat="lobby" class="cat-tab btn-hud px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-200 whitespace-nowrap">&#127963; Lobby</button>
       <button data-cat="demolish" class="cat-tab btn-hud px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-950/70 text-red-200 border-red-500/30 whitespace-nowrap">&#128165; Demolish</button>
+      <button id="btn-undo-build" class="btn-hud px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800/80 text-amber-200 whitespace-nowrap" title="Undo Last Construction (Ctrl+Z)">&#8617; Undo</button>
     </div>
 
     <!-- Items Row -->

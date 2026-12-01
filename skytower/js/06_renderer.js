@@ -39,6 +39,13 @@
         len: 10 + Math.random() * 14,
         spd: 0.6 + Math.random() * 0.5
       }));
+      this.snowFlakes = Array.from({ length: 95 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: 1.2 + Math.random() * 2.0,
+        spd: 0.12 + Math.random() * 0.18,
+        drift: Math.random() * Math.PI * 2
+      }));
       this.clouds = Array.from({ length: 9 }, (_, i) => ({
         x: i * 0.13,
         y: 0.08 + (i % 4) * 0.08,
@@ -199,9 +206,21 @@
             ctx.save();
             ctx.globalAlpha = alpha;
             ctx.imageSmoothingEnabled = false;
-            const startX = ((this.w / 2 + parallaxX) % bgW) - bgW;
-            for (let tx = startX; tx < this.w + bgW; tx += bgW) {
-              ctx.drawImage(img, tx, groundY - bgH, bgW, bgH);
+            // Anchor tile #0 centered on screen (seams pushed to far edges & mirrored seamlessly!)
+            const originX = (this.w - bgW) * 0.5 + parallaxX;
+            const firstIdx = Math.floor(-originX / bgW) - 1;
+            const lastIdx = Math.ceil((this.w - originX) / bgW) + 1;
+            for (let ti = firstIdx; ti <= lastIdx; ti++) {
+              const tx = originX + ti * bgW;
+              if (Math.abs(ti) % 2 === 1) {
+                ctx.save();
+                ctx.translate(tx + bgW, groundY - bgH);
+                ctx.scale(-1, 1);
+                ctx.drawImage(img, 0, 0, bgW, bgH);
+                ctx.restore();
+              } else {
+                ctx.drawImage(img, tx, groundY - bgH, bgW, bgH);
+              }
             }
             ctx.restore();
           };
@@ -256,9 +275,35 @@
 
     render(alpha, nowSec) {
       const ctx = this.ctx;
+      ctx.save();
+      if (this.sim.quakeTimer > 0) {
+        const mag = Math.min(7, this.sim.quakeTimer * 2.2);
+        ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+      }
       const tw = CONFIG.TILE_W * this.zoom;
       const fh = CONFIG.FLOOR_H * this.zoom;
       const nightAlpha = this.drawSkybox(nowSec);
+
+      // Flying Santa Claus & Reindeer on Q4 Winter Nights!
+      if (this.sim.quarter === 4 && nightAlpha > 0.45) {
+        this.sim.santaX = (this.sim.santaX + 0.9) % (this.w + 260);
+        const sx = this.w + 120 - this.sim.santaX;
+        const sy = this.h * 0.16 + Math.sin(nowSec * 2.5) * 14;
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.7)';
+        for (let st = 1; st <= 5; st++) {
+          ctx.fillRect(sx + 28 + st * 11, sy + Math.sin(nowSec * 6 + st) * 4, 2.5, 2.5);
+        }
+        // Sleigh & reindeer silhouette
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(sx + 10, sy, 18, 7);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(sx + 8, sy + 7, 22, 2);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(sx - 12, sy + 1, 9, 5);
+        ctx.fillRect(sx - 24, sy, 9, 5);
+        ctx.fillStyle = '#ef4444'; // Rudolph's glowing nose!
+        ctx.fillRect(sx - 26, sy + 1, 3, 3);
+      }
 
       // Visible floor bounds
       const minVisIdx = Math.max(CONFIG.MIN_FLOOR, Math.floor(this.camY - (this.h / 2) / fh) - 2);
@@ -347,18 +392,120 @@
         this.drawElevatorShaft(shaft, tw, fh, alpha);
       }
 
-      // 5. Draw Autonomous Agents (2D viewport culling: vertical floor + horizontal tile bounds!)
+      // 5. Draw Autonomous Agents from Contiguous TypedArray ECS Buffer (Zero-GC + 2D Frustum Culling!)
       const halfVisTiles = (this.w / 2) / tw + 3;
       const minVisX = this.camX - halfVisTiles;
       const maxVisX = this.camX + halfVisTiles;
-      const agList = this.sim.agents;
-      for (let i = 0; i < agList.length; i++) {
-        const ag = agList[i];
-        if (ag.state === 'inside_room' || ag.state === 'riding_elevator') continue;
-        if (ag.x < minVisX || ag.x > maxVisX) continue;
-        const fIdx = floorToWorldIndex(ag.floor);
+      const ecs = this.sim.ecsRender;
+      let visCount = 0;
+      const useSheet = this.assets && this.assets.mode !== 'vector' && this.assets.ready.agents && this.assets.sheets.agents;
+      const sheet = useSheet ? this.assets.sheets.agents : null;
+      const frameCount = sheet ? (sheet.naturalWidth >= 90 ? 4 : 2) : 4;
+      const fw = sheet ? Math.floor(sheet.naturalWidth / frameCount) : 28;
+      const rh = sheet ? Math.floor(sheet.naturalHeight / 9) : 42;
+      const sh = Math.max(14, fh * 0.58);
+      const sw = sh * (fw / rh);
+
+      if (useSheet) ctx.imageSmoothingEnabled = false;
+      for (let i = 0; i < ecs.count; i++) {
+        const ax = ecs.x[i];
+        if (ax < minVisX || ax > maxVisX) continue;
+        const fIdx = ecs.floorIdx[i];
         if (fIdx < minVisIdx || fIdx > maxVisIdx) continue;
-        this.drawAgent(ag, tw, fh, alpha);
+        visCount++;
+        const ix = ecs.prevX[i] + (ax - ecs.prevX[i]) * alpha;
+        const pos = this.worldToScreen(ix, fIdx);
+        const flags = ecs.flags[i];
+        const rowIdx = ecs.roleRow[i];
+
+        if (useSheet) {
+          const frame = (flags & 1) ? (Math.floor(Math.abs(ix) * 3.2) % frameCount) : 0;
+          ctx.save();
+          ctx.translate(pos.x, pos.y - sh - 1);
+          if (flags & 2) ctx.scale(-1, 1);
+          ctx.drawImage(sheet, frame * fw, rowIdx * rh, fw, rh, -sw / 2, 0, sw, sh);
+          if (flags & 8) {
+            const cw = sw * 0.72, ch = sh * 0.45;
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(sw * 0.35, sh - ch - 2, cw, ch * 0.72);
+            ctx.strokeStyle = '#ca8a04';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(sw * 0.35, sh - ch - 2, cw, ch * 0.78);
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(sw * 0.42, sh - 3, 2.5, 2.5);
+            ctx.fillRect(sw * 0.35 + cw - 4, sh - 3, 2.5, 2.5);
+          }
+          ctx.restore();
+          // Crisp miniature context-clue thought bubble above agent!
+          const bub = ecs.bubble[i];
+          if (bub > 0 && this.zoom >= 0.65) {
+            const by = pos.y - sh - 13;
+            ctx.fillStyle = bub === 2 ? '#fee2e2' : (bub === 1 ? '#fef3c7' : '#f8fafc');
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1;
+            ctx.fillRect(pos.x - 7, by - 7, 14, 12);
+            ctx.strokeRect(pos.x - 7, by - 7, 14, 12);
+            ctx.font = '9px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(bub === 1 ? '⏰' : (bub === 2 ? '💢' : (bub === 3 ? '🪜' : '❤️')), pos.x, by - 0.5);
+          }
+        } else {
+          const h = Math.max(6, fh * 0.36);
+          const w = Math.max(3, h * 0.42);
+          ctx.fillStyle = rowIdx === 5 ? '#ef4444' : (rowIdx === 4 ? '#ec4899' : (rowIdx === 6 ? '#fbbf24' : '#1e293b'));
+          ctx.fillRect(pos.x - w / 2, pos.y - h - 2, w, h * 0.72);
+          ctx.fillStyle = '#fed7aa';
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y - h - 2, w * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      this.sim.perf.visibleAgents = visCount;
+
+      // 5a. Side Entrance Awnings & Brass Street Lamps flanking Floor 1 Main Lobby!
+      const ext1F = this.sim.floorExtents[1];
+      if (ext1F && this.zoom >= 0.4) {
+        const awW = 2.6 * tw;
+        const awH = 0.42 * fh;
+        const leftPt = this.worldToScreen(ext1F.minX, 0);
+        const rightPt = this.worldToScreen(ext1F.maxX, 0);
+        const drawAwning = (ax, isLeft) => {
+          const xStart = isLeft ? ax - awW : ax;
+          const yTop = leftPt.y - fh * 0.68;
+          // Striped burgundy & cream classic 90s hotel/tower canopy
+          const stripes = 5;
+          const sw = awW / stripes;
+          for (let s = 0; s < stripes; s++) {
+            ctx.fillStyle = s % 2 === 0 ? '#9f1239' : '#fef3c7';
+            ctx.beginPath();
+            if (isLeft) {
+              ctx.moveTo(xStart + s * sw, yTop + awH * 0.45);
+              ctx.lineTo(xStart + (s + 1) * sw, yTop + awH * 0.45);
+              ctx.lineTo(xStart + (s + 1) * sw + 3, yTop);
+              ctx.lineTo(xStart + s * sw + 3, yTop);
+            } else {
+              ctx.moveTo(xStart + s * sw, yTop + awH * 0.45);
+              ctx.lineTo(xStart + (s + 1) * sw, yTop + awH * 0.45);
+              ctx.lineTo(xStart + (s + 1) * sw - 3, yTop);
+              ctx.lineTo(xStart + s * sw - 3, yTop);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Gold valance trim & brass support posts
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(xStart, yTop + awH * 0.45, awW, Math.max(2, 2.5 * this.zoom));
+          ctx.fillStyle = '#ca8a04';
+          ctx.fillRect(isLeft ? xStart + 2 : xStart + awW - 4, yTop + awH * 0.45, 2.5, leftPt.y - (yTop + awH * 0.45));
+          // Warm glowing entrance globe lamp
+          ctx.fillStyle = nightAlpha > 0.3 ? '#fef08a' : '#fde68a';
+          ctx.beginPath();
+          ctx.arc(isLeft ? xStart + 3 : xStart + awW - 3, yTop - 2, Math.max(2.5, 3.5 * this.zoom), 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawAwning(leftPt.x, true);
+        drawAwning(rightPt.x, false);
       }
 
       // 5b. Rooftop Spire on Highest Built Floor (O(1) zero-allocation lookup)
@@ -438,8 +585,17 @@
       // 6. Placement Ghost Preview
       this.drawPlacementPreview(tw, fh);
 
-      // 7. Rain Effect
-      if (this.sim.weather === 'rainy') {
+      // 7. Weather Particles: Q4 Winter Snowfall or Rain!
+      if (this.sim.quarter === 4) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+        for (const sf of this.snowFlakes) {
+          sf.y = (sf.y + sf.spd * 0.014) % 1;
+          sf.x = (sf.x + Math.sin(nowSec + sf.drift) * 0.0008 + 1) % 1;
+          ctx.beginPath();
+          ctx.arc(sf.x * this.w, sf.y * this.h, sf.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (this.sim.weather === 'rainy') {
         ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -453,6 +609,7 @@
         }
         ctx.stroke();
       }
+      ctx.restore();
     }
 
     drawRoom(r, tw, fh, nightAlpha, nowSec) {
@@ -464,10 +621,22 @@
       const rw = r.width * tw;
       const rh = hFloors * fh;
 
-      // Room interior background
+      // Dynamic Time-of-Day Lighting: Offices stay dark on Weekends, outside 8–17, and until first worker arrives!
       const hour = this.sim.timeMin / 60;
-      const isLit = r.type === 'lobby' || r.type === 'skylobby' || def.cat === 'services' ||
-                    (hour >= def.openH && hour < def.closeH) || r.type === 'condo' || def.isHotel;
+      const isWeekend = this.sim.dayInQuarter === 3;
+      let isLit = false;
+      if (this.sim.powerOutage) {
+        isLit = false;
+      } else if (r.type === 'office') {
+        isLit = !isWeekend && hour >= 8 && hour < 17 && (r.workersInside > 0) && !r.vacant;
+      } else if (r.type === 'condo') {
+        isLit = !r.vacant && (hour < 8 || hour >= 17 || isWeekend);
+      } else if (def.isHotel) {
+        isLit = !r.dirty && (hour >= 16 || hour < 9);
+      } else {
+        isLit = r.type === 'lobby' || r.type === 'skylobby' || def.cat === 'services' ||
+                (hour >= def.openH && hour < def.closeH);
+      }
 
       let fill = def.color;
       if (this.overlay === 'eval') {
@@ -479,25 +648,41 @@
         fill = r.dirty || r.infested ? '#dc2626' : (covered ? '#0ea5e9' : '#64748b');
       } else if (this.overlay === 'traffic') {
         fill = '#1e293b';
+      } else if (this.overlay === 'food_reach' || this.overlay === 'fun_reach' || this.overlay === 'amenity_reach') {
+        const val = this.overlay === 'food_reach' ? (r.foodReach ?? 50)
+          : (this.overlay === 'fun_reach' ? (r.funReach ?? 50) : (r.amenityReach ?? 50));
+        fill = val >= 68 ? '#10b981' : (val >= 35 ? '#f59e0b' : '#dc2626');
       }
 
       const useFfDeluxe = r.type === 'fastfood' && r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.fastfoodDeluxe && this.overlay === 'none';
       const useDeluxeArt = !useFfDeluxe && r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsDeluxe && this.overlay === 'none';
       const useFastFoodArt = r.type === 'fastfood' && !r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.fastfood && this.overlay === 'none';
-      const useExtraArt = !r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsExtra && this.overlay === 'none';
+      const useVenueDlx = r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsVenuesDeluxe && this.overlay === 'none';
+      const venueDlxRect = useVenueDlx ? this.assets.getVenueDeluxeSpriteRect(r.type) : null;
+      const useExtraDlx = !venueDlxRect && r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsExtraDeluxe && this.overlay === 'none';
+      const extraDlxRect = useExtraDlx ? this.assets.getExtraDeluxeSpriteRect(r.type) : null;
+      const useSvcArt = !venueDlxRect && !extraDlxRect && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsServices && this.overlay === 'none';
+      const svcRect = useSvcArt ? this.assets.getServiceSpriteRect(r.type) : null;
+      const useLmArt = !venueDlxRect && !extraDlxRect && !svcRect && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsLandmarks && this.overlay === 'none';
+      const lmRect = useLmArt ? this.assets.getLandmarkSpriteRect(r.type) : null;
+      const useExtraArt = !venueDlxRect && !extraDlxRect && !svcRect && !lmRect && !r.deluxe && this.assets && this.assets.mode !== 'vector' && this.assets.ready.roomsExtra && this.overlay === 'none';
       const extraRect = useExtraArt ? this.assets.getExtraRoomSpriteRect(r.type) : null;
       const ffDeluxeRect = useFfDeluxe ? this.assets.getFastFoodDeluxeSpriteRect(r.variantIdx || 0) : null;
-      const deluxeRect = useDeluxeArt ? this.assets.getDeluxeSpriteRect(r.type) : null;
+      const deluxeRect = (!venueDlxRect && !extraDlxRect && useDeluxeArt) ? this.assets.getDeluxeSpriteRect(r.type) : null;
       const ffRect = useFastFoodArt ? this.assets.getFastFoodSpriteRect(r.variantIdx || 0) : null;
-      const spriteRect = ffDeluxeRect || deluxeRect || ffRect || extraRect || ((this.assets && this.assets.mode !== 'vector' && this.assets.ready.rooms && this.overlay === 'none')
+      const spriteRect = ffDeluxeRect || venueDlxRect || extraDlxRect || svcRect || lmRect || deluxeRect || ffRect || extraRect || ((this.assets && this.assets.mode !== 'vector' && this.assets.ready.rooms && this.overlay === 'none')
         ? this.assets.getRoomSpriteRect(r.type)
         : null);
       const activeSheet = ffDeluxeRect
         ? this.assets.sheets.fastfoodDeluxe
-        : (deluxeRect ? this.assets.sheets.roomsDeluxe
-          : (ffRect ? this.assets.sheets.fastfood
-            : (extraRect ? this.assets.sheets.roomsExtra
-              : (this.assets ? this.assets.sheets.rooms : null))));
+        : (venueDlxRect ? this.assets.sheets.roomsVenuesDeluxe
+          : (extraDlxRect ? this.assets.sheets.roomsExtraDeluxe
+            : (svcRect ? this.assets.sheets.roomsServices
+              : (lmRect ? this.assets.sheets.roomsLandmarks
+                : (deluxeRect ? this.assets.sheets.roomsDeluxe
+                  : (ffRect ? this.assets.sheets.fastfood
+                    : (extraRect ? this.assets.sheets.roomsExtra
+                      : (this.assets ? this.assets.sheets.rooms : null))))))));
 
       if (r.type === 'skybridge' && this.overlay === 'none' && this.assets && this.assets.mode !== 'vector' && this.assets.ready.transit && ASSET_ATLAS.transit.skybridge) {
         const sb = ASSET_ATLAS.transit.skybridge;
@@ -524,14 +709,8 @@
         } else if (r.type === 'skylobby') {
           ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
           ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
-        } else if (r.type === 'medical') {
+        } else if (r.type === 'medical' && !svcRect) {
           ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
-          ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
-        } else if (r.type === 'housekeeping') {
-          ctx.fillStyle = 'rgba(20, 184, 166, 0.16)';
-          ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
-        } else if (r.type === 'recycling') {
-          ctx.fillStyle = 'rgba(22, 163, 74, 0.18)';
           ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
         } else if (r.type === 'cathedral') {
           ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
@@ -615,6 +794,91 @@
         }
       }
 
+      // Special architectural overlays: Rooftop Helipad + Helicopter, Fire Escape, Fancy 2/3-Story Lobby Chandeliers
+      if (this.overlay === 'none') {
+        if (r.type === 'helipad') {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(pos.x + 1, pos.y + rh - 8 * this.zoom, rw - 2, 8 * this.zoom);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = Math.max(1.5, 2 * this.zoom);
+          ctx.strokeRect(pos.x + 6, pos.y + rh - 7 * this.zoom, rw - 12, 5 * this.zoom);
+          // Animated executive helicopter bobbing/hovering on pad!
+          const cycle = (nowSec * 0.22 + r.id) % 4;
+          const lift = cycle < 2.2 ? 0 : Math.sin(((cycle - 2.2) / 1.8) * Math.PI) * 28 * this.zoom;
+          const hx = pos.x + rw * 0.5;
+          const hy = pos.y + rh - 14 * this.zoom - lift;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(hx - 14 * this.zoom, hy - 6 * this.zoom, 24 * this.zoom, 9 * this.zoom);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(hx + 2 * this.zoom, hy - 5 * this.zoom, 7 * this.zoom, 5 * this.zoom);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(hx - 24 * this.zoom, hy - 4 * this.zoom, 12 * this.zoom, 3 * this.zoom);
+          // Spinning main rotor blur
+          const rSpan = (18 + Math.sin(nowSec * 45) * 6) * this.zoom;
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.beginPath();
+          ctx.moveTo(hx - rSpan, hy - 9 * this.zoom);
+          ctx.lineTo(hx + rSpan, hy - 9 * this.zoom);
+          ctx.stroke();
+        } else if (r.type === 'fire_escape') {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+          ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = Math.max(1.5, 2 * this.zoom);
+          ctx.beginPath();
+          ctx.moveTo(pos.x + 4, pos.y + rh - 3);
+          ctx.lineTo(pos.x + rw - 4, pos.y + rh * 0.5);
+          ctx.lineTo(pos.x + 4, pos.y + 4);
+          ctx.stroke();
+        } else if (r.type === 'lobby' && this.sim.lobbyHeight >= 2) {
+          // Fancy 2-Story / 3-Story Grand Atrium Gold Archway & Chandelier Accent!
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+          ctx.lineWidth = Math.max(1.5, 2 * this.zoom);
+          ctx.strokeRect(pos.x + 3, pos.y + 3, rw - 6, rh - 6);
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+          ctx.beginPath();
+          ctx.arc(pos.x + rw / 2, pos.y + 12 * this.zoom, Math.max(3, 5 * this.zoom), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Active Office Work & Typing Micro-Animation (flickering CRT glow + bobbing typing figures!)
+      if (r.type === 'office' && isLit && this.overlay === 'none' && this.zoom >= 0.55) {
+        const desks = Math.min(4, Math.max(1, r.workersInside || 1));
+        for (let d = 0; d < desks; d++) {
+          const dx = pos.x + rw * ((d + 0.5) / (desks + 0.3));
+          const typeBob = Math.sin(nowSec * 14 + d * 2.1 + r.id) > 0 ? 0 : -1.5;
+          // Subtle cyan CRT monitor screen pulse
+          ctx.fillStyle = (Math.floor(nowSec * 5 + d) % 2 === 0) ? 'rgba(125, 211, 252, 0.55)' : 'rgba(186, 230, 253, 0.35)';
+          ctx.fillRect(dx - 3 * this.zoom, pos.y + rh * 0.48, 5 * this.zoom, 3.5 * this.zoom);
+          // Animated typing hands / head bob
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(dx + 2.5 * this.zoom, pos.y + rh * 0.44 + typeBob, 3 * this.zoom, 3 * this.zoom);
+        }
+      }
+
+      // Q4 Winter Twinkling Christmas Tree inside Main Lobby!
+      if (r.type === 'lobby' && this.sim.quarter === 4 && this.overlay === 'none' && r.id % 2 === 0) {
+        const tx = pos.x + rw * 0.5;
+        const ty = pos.y + rh - 3;
+        const th = Math.min(rh * 0.78, 30 * this.zoom);
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - th);
+        ctx.lineTo(tx - th * 0.42, ty);
+        ctx.lineTo(tx + th * 0.42, ty);
+        ctx.closePath();
+        ctx.fill();
+        // Twinkling ornaments & gold star
+        const twk = Math.floor(nowSec * 4) % 2;
+        ctx.fillStyle = twk ? '#ef4444' : '#38bdf8';
+        ctx.fillRect(tx - 3, ty - th * 0.38, 2.5, 2.5);
+        ctx.fillStyle = twk ? '#facc15' : '#ec4899';
+        ctx.fillRect(tx + 2, ty - th * 0.62, 2.5, 2.5);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(tx - 1.5, ty - th - 2, 3, 3);
+      }
+
       // Deluxe gold trim
       if (r.deluxe && this.overlay === 'none') {
         ctx.fillStyle = '#facc15';
@@ -671,13 +935,30 @@
         ctx.textAlign = 'center';
         ctx.fillText('🪳 CLOSED', pos.x + rw / 2, pos.y + rh / 2);
       } else if (r.vacant) {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        // Dim empty interior + crisp retro 90s "FOR SALE" / "FOR LEASE" architectural sign banner!
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
         ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
-        ctx.fillStyle = '#fb7185';
-        ctx.font = `bold ${Math.max(8, 10 * this.zoom)}px Inter, sans-serif`;
+        const isNewListing = (r.type === 'condo' && !r.sold) || (r.leaseProgress > 0 && r.leaseProgress < 100);
+        const signText = r.type === 'condo' ? (isNewListing ? 'FOR SALE' : 'VACANT • RESELL') : (isNewListing ? 'FOR LEASE' : 'VACANT');
+        const bw = Math.min(rw - 8, Math.max(46, 72 * this.zoom));
+        const bh = Math.min(rh - 8, Math.max(13, 18 * this.zoom));
+        const bx = pos.x + (rw - bw) / 2;
+        const by = pos.y + (rh - bh) / 2;
+        ctx.fillStyle = isNewListing ? '#1e3a8a' : '#7f1d1d';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = isNewListing ? '#38bdf8' : '#fb7185';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `bold ${Math.max(7, 9 * this.zoom)}px "JetBrains Mono", monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('VACANT', pos.x + rw / 2, pos.y + rh / 2);
+        ctx.fillText(signText, pos.x + rw / 2, pos.y + rh / 2);
+        // Subtle buyer interest progress bar along bottom edge
+        if (isNewListing && r.leaseProgress > 0) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(bx + 2, by + bh - 3, (bw - 4) * (r.leaseProgress / 100), 2);
+        }
       } else if (r.dirty) {
         ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
         ctx.font = `bold ${Math.max(8, 9 * this.zoom)}px Inter, sans-serif`;
@@ -701,26 +982,47 @@
 
     drawConnector(c, tw, fh, nowSec) {
       const ctx = this.ctx;
-      const idx = floorToWorldIndex(c.lowFloor);
-      const pos = this.worldToScreen(c.x, idx + 2);
+      const lowIdx = floorToWorldIndex(c.lowFloor);
+      const highIdx = floorToWorldIndex(c.highFloor);
+      const span = Math.max(1, highIdx - lowIdx);
+      const botPos = this.worldToScreen(c.x, lowIdx);
+      const topPos = this.worldToScreen(c.x, highIdx);
       const w = c.width * tw;
-      const h = fh;
+      const totalH = botPos.y - topPos.y;
+      const isSel = this.selectedEntity && this.selectedEntity.kind === 'connector' && this.selectedEntity.id === c.id;
 
+      // Selection halo
+      if (isSel) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.fillRect(topPos.x - 2, topPos.y, w + 4, totalH);
+        ctx.strokeRect(topPos.x - 2, topPos.y, w + 4, totalH);
+      }
+
+      // Main diagonal rail + upper handrail
       ctx.strokeStyle = c.type === 'escalator' ? '#38bdf8' : '#cbd5e1';
-      ctx.lineWidth = Math.max(2, 2.5 * this.zoom);
+      ctx.lineWidth = Math.max(2, 2.8 * this.zoom);
       ctx.beginPath();
-      ctx.moveTo(pos.x + 3, pos.y + h * 2 - 3);
-      ctx.lineTo(pos.x + w - 3, pos.y + h + 3);
+      ctx.moveTo(botPos.x + 3, botPos.y - 3);
+      ctx.lineTo(botPos.x + w - 3, topPos.y + 3);
       ctx.stroke();
 
-      // Steps / moving treads
-      const steps = 6;
+      ctx.strokeStyle = c.type === 'escalator' ? 'rgba(186, 230, 253, 0.6)' : 'rgba(241, 245, 249, 0.45)';
+      ctx.lineWidth = Math.max(1, 1.5 * this.zoom);
+      ctx.beginPath();
+      ctx.moveTo(botPos.x + 3, botPos.y - 10 * this.zoom);
+      ctx.lineTo(botPos.x + w - 3, topPos.y - 4 * this.zoom);
+      ctx.stroke();
+
+      // Steps / moving escalator treads scaled cleanly to span!
+      const steps = 6 * span;
       const phase = c.type === 'escalator' ? (nowSec * 1.4) % 1 : 0;
       ctx.fillStyle = c.type === 'escalator' ? '#7dd3fc' : '#94a3b8';
       for (let s = 0; s < steps; s++) {
         const t = (s + phase) / steps;
-        const sx = pos.x + 3 + (w - 6) * t;
-        const sy = pos.y + h * 2 - 3 - (h - 6) * t;
+        const sx = botPos.x + 3 + (w - 6) * t;
+        const sy = botPos.y - 3 - (totalH - 6) * t;
         ctx.fillRect(sx - 2, sy - 1.5, 4, 3);
       }
     }
@@ -838,82 +1140,6 @@
       ctx.strokeStyle = isSelected ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)';
       ctx.lineWidth = isSelected ? 2.5 : 1;
       ctx.strokeRect(topPos.x, topPos.y, sw, sh);
-    }
-
-    drawAgent(ag, tw, fh, alpha) {
-      const ctx = this.ctx;
-      const ix = ag.prevX + (ag.x - ag.prevX) * alpha;
-      const fIdx = floorToWorldIndex(ag.floor);
-      const pos = this.worldToScreen(ix, fIdx);
-      const h = Math.max(6, fh * 0.36);
-      const w = Math.max(3, h * 0.42);
-
-      // Stress color coding: 0-40 Dark/Neutral, 41-75 Pink/Annoyed, 76-100 Red/Furious
-      let bodyColor = '#0f172a';
-      if (ag.isVip) bodyColor = '#fbbf24';
-      else if (ag.role === 'security') bodyColor = '#2563eb';
-      else if (ag.role === 'housekeeper') bodyColor = '#14b8a6';
-      else if (ag.stress > 75) bodyColor = '#ef4444';
-      else if (ag.stress > 40) bodyColor = '#ec4899';
-      else bodyColor = '#1e293b';
-
-      if (this.assets && this.assets.mode !== 'vector' && this.assets.ready.agents && this.assets.sheets.agents) {
-        const sheet = this.assets.sheets.agents;
-        const roleOrder = ['worker', 'resident', 'mom', 'mom_kid', 'annoyed', 'furious', 'vip', 'security', 'housekeeper'];
-        const aRole = ag.isVip ? 'vip'
-          : ag.role === 'security' ? 'security'
-          : ag.role === 'housekeeper' ? 'housekeeper'
-          : ag.stress > 75 ? 'furious'
-          : ag.stress > 40 ? 'annoyed'
-          : (ag.role === 'mom_kid' ? 'mom_kid'
-            : (ag.role === 'mom' ? 'mom'
-              : (ag.role === 'resident' ? 'resident' : 'worker')));
-        const rowIdx = Math.max(0, roleOrder.indexOf(aRole));
-        // Auto-detect sheet geometry so stale/cached sheets can NEVER blink or double-stack!
-        const frameCount = sheet.naturalWidth >= 90 ? 4 : 2;
-        const fw = Math.floor(sheet.naturalWidth / frameCount);
-        const rh = Math.floor(sheet.naturalHeight / roleOrder.length);
-        const frame = ag.state === 'walking' ? (Math.floor(Math.abs(ix) * 3.2) % frameCount) : 0;
-        if (Math.abs(ag.x - ag.prevX) > 0.002) ag.facingLeft = ag.x < ag.prevX;
-        const sh = Math.max(14, fh * 0.58);
-        const sw = sh * (fw / rh);
-        ctx.save();
-        ctx.imageSmoothingEnabled = false;
-        ctx.translate(pos.x, pos.y - sh - 1);
-        if (ag.facingLeft) ctx.scale(-1, 1);
-        ctx.drawImage(sheet, frame * fw, rowIdx * rh, fw, rh, -sw / 2, 0, sw, sh);
-        if (ag.role === 'housekeeper') {
-          // Brass & white linen housekeeping cart pushed ahead!
-          const cw = sw * 0.72, ch = sh * 0.45;
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(sw * 0.35, sh - ch - 2, cw, ch * 0.72);
-          ctx.strokeStyle = '#ca8a04';
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(sw * 0.35, sh - ch - 2, cw, ch * 0.78);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(sw * 0.42, sh - 3, 2.5, 2.5);
-          ctx.fillRect(sw * 0.35 + cw - 4, sh - 3, 2.5, 2.5);
-        }
-        ctx.restore();
-      } else {
-        // Body
-        ctx.fillStyle = bodyColor;
-        ctx.fillRect(pos.x - w / 2, pos.y - h - 2, w, h * 0.72);
-        // Head
-        ctx.fillStyle = ag.stress > 75 ? '#fca5a5' : (ag.isVip ? '#fef08a' : '#fed7aa');
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y - h - 2, w * 0.55, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // VIP crown/halo
-      if (ag.isVip) {
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y - h - 2, w * 1.1, 0, Math.PI * 2);
-        ctx.stroke();
-      }
     }
 
     renderMinimap(miniCanvas) {

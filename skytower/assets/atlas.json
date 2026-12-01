@@ -75,7 +75,8 @@
     "housekeeping": "security",
     "recycling": "security",
     "cathedral": "lobby",
-    "laundry": "security"
+    "laundry": "security",
+    "generator": "security"
   },
   "agents": {
     "worker": {
@@ -453,6 +454,116 @@
       "y": 48,
       "w": 160,
       "h": 48
+    }
+  },
+  "roomsLandmarks": {
+    "daycare": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "museum": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "bowling": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "observatory": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "roomsServices": {
+    "medical": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "housekeeping": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "recycling": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "laundry": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    },
+    "generator": {
+      "x": 0,
+      "y": 320,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "roomsExtraDeluxe": {
+    "parking_space": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "arcade": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "gym": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "bowling": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "roomsVenuesDeluxe": {
+    "theater": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "partyhall": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "retail": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "daycare": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
     }
   }
 }

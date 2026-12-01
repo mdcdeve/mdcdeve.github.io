@@ -13,7 +13,7 @@
     // 1x speed: 8 in-game minutes per real second -> 180 real seconds (3 min) per day
     SIM_MINS_PER_REAL_SEC: 8,
     SKY_LOBBIES: [15, 30, 45, 60, 75, 90],
-    MAX_AGENTS: 1200,
+    MAX_AGENTS: 5000,
     START_CASH: 2200000
   };
 
@@ -125,8 +125,57 @@
       id: 'arcade', name: '90s Retro Arcade', cat: 'hospitality', icon: '🕹️',
       width: 14, height: 1, cost: 72000, maint: 800, maxOcc: 24,
       noiseOut: 58, noiseTol: 95, openH: 10, closeH: 23, minStar: 1,
-      baseRent: 340, color: '#7c3aed', accent: '#c4b5fd',
+      visitRevenue: true, baseRent: 340, color: '#7c3aed', accent: '#c4b5fd',
       desc: 'Bustling 90s CRT arcade & pinball parlor. High afternoon & weekend foot traffic.'
+    },
+    daycare: {
+      id: 'daycare', name: 'Daycare Academy', cat: 'rooms', icon: '🧸',
+      width: 14, height: 1, cost: 68000, maint: 850, maxOcc: 18,
+      noiseOut: 34, noiseTol: 75, openH: 7, closeH: 18, minStar: 1,
+      visitRevenue: true, amenityBonus: 6, baseRent: 310, color: '#f59e0b', accent: '#fde68a',
+      desc: 'Pairs with Condo Moms & Kids! Earns tuition visits and boosts tower satisfaction (+6).'
+    },
+    bowling: {
+      id: 'bowling', name: '90s Bowling Alley', cat: 'hospitality', icon: '🎳',
+      width: 18, height: 1, cost: 135000, maint: 1400, maxOcc: 30,
+      noiseOut: 64, noiseTol: 95, openH: 11, closeH: 23, minStar: 2,
+      visitRevenue: true, baseRent: 490, color: '#0ea5e9', accent: '#7dd3fc',
+      desc: 'Classic neon bowling lanes. High evening & weekend revenue; loud (keep away from Condos).'
+    },
+    museum: {
+      id: 'museum', name: 'Art Museum', cat: 'hospitality', icon: '🖼️',
+      width: 20, height: 2, cost: 290000, maint: 3200, maxOcc: 36,
+      noiseOut: 12, noiseTol: 55, openH: 9, closeH: 20, minStar: 3,
+      visitRevenue: true, amenityBonus: 8, bonusPop: 250, baseRent: 680, color: '#d97706', accent: '#fef3c7',
+      desc: '2-floor quiet cultural landmark. Boosts tower prestige (+8 satisfaction) & tourist traffic.'
+    },
+    observatory: {
+      id: 'observatory', name: 'Observation Deck', cat: 'hospitality', icon: '🔭',
+      width: 22, height: 1, cost: 340000, maint: 3600, maxOcc: 45,
+      noiseOut: 20, noiseTol: 80, openH: 8, closeH: 22, minStar: 3,
+      minFloorReq: 15, visitRevenue: true, bonusPop: 500, baseRent: 820, color: '#0284c7', accent: '#bae6fd',
+      desc: 'High-altitude panoramic deck (Floor 15+). Massive tourist ticket income & +500 pop!'
+    },
+    helipad: {
+      id: 'helipad', name: 'Rooftop Helipad', cat: 'services', icon: '🚁',
+      width: 14, height: 1, cost: 260000, maint: 2800, maxOcc: 0,
+      noiseOut: 66, noiseTol: 100, openH: 6, closeH: 22, minStar: 3,
+      minFloorReq: 6, amenityBonus: 6, bonusPop: 200, baseRent: 0, color: '#475569', accent: '#facc15',
+      desc: 'Executive rooftop landing pad (Floor 6+). Animated helicopter arrivals & prestige boost!'
+    },
+    fire_escape: {
+      id: 'fire_escape', name: 'Fire Escape Stairs', cat: 'services', icon: '🔥',
+      width: 4, height: 1, cost: 16000, maint: 120, maxOcc: 0,
+      noiseOut: 6, noiseTol: 100, openH: 0, closeH: 24, minStar: 2,
+      baseRent: 0, color: '#dc2626', accent: '#fca5a5',
+      desc: 'Emergency steel stairwell. Prevents horizontal fire spread & cuts fire damage in half!'
+    },
+    generator: {
+      id: 'generator', name: 'Backup Generator', cat: 'services', icon: '⚡',
+      width: 10, height: 1, cost: 95000, maint: 1100, maxOcc: 0,
+      noiseOut: 62, noiseTol: 100, openH: 0, closeH: 24, minStar: 2,
+      basementOnly: true, baseRent: 0, color: '#eab308', accent: '#fef08a',
+      desc: 'Basement (B1–B7). Keeps elevators & lights running automatically during Power Outages!'
     },
     hotel_single: {
       id: 'hotel_single', name: 'Hotel Single', cat: 'hospitality', icon: '🛏️',
@@ -235,9 +284,24 @@
     }
   };
 
+  // DATA-DRIVEN NPC REGISTRY: Add any new character role here (zero engine switch edits needed!)
+  const AGENT_ROLES = {
+    worker:      { label: '💼 Office Worker',    spriteRow: 0, speedMult: 1.0,  stressRate: 2.5 },
+    resident:    { label: '🏠 Condo Resident',   spriteRow: 1, speedMult: 0.95, stressRate: 3.8 },
+    mom:         { label: '👩 Condo Mom',        spriteRow: 2, speedMult: 0.92, stressRate: 3.8 },
+    mom_kid:     { label: '👩‍👧 Condo Mom & Kid',  spriteRow: 3, speedMult: 0.85, stressRate: 4.0 },
+    shopper:     { label: '🛍️ Visitor / Shopper',spriteRow: 1, speedMult: 1.0,  stressRate: 2.4 },
+    staff:       { label: '👨‍🍳 Restaurant / Shop Staff', spriteRow: 0, speedMult: 1.15, stressRate: 1.8 },
+    guest:       { label: '🧳 Hotel Guest',      spriteRow: 0, speedMult: 0.95, stressRate: 3.2 },
+    vip:         { label: '⭐ VIP Inspector',    spriteRow: 6, speedMult: 1.05, stressRate: 4.2 },
+    security:    { label: '🛡️ Security Guard',   spriteRow: 7, speedMult: 1.45, stressRate: 0.5 },
+    housekeeper: { label: '🧹 Housekeeper',      spriteRow: 8, speedMult: 1.35, stressRate: 0.5 }
+  };
+
   const FAST_FOOD_VARIANTS = [{"id": "burger", "icon": "\ud83c\udf54", "name": "Burger Shack", "deluxeName": "Gourmet Burger Bistro"}, {"id": "pizza", "icon": "\ud83c\udf55", "name": "Slice O' Heaven Pizza", "deluxeName": "Trattoria Wood-Fired Pizza"}, {"id": "sushi", "icon": "\ud83c\udf63", "name": "Sakura Sushi Bar", "deluxeName": "Sakura Omakase Lounge"}, {"id": "cafe", "icon": "\u2615", "name": "Bean & Steam Caf\u00e9", "deluxeName": "Parisian Espresso Salon"}, {"id": "icecream", "icon": "\ud83c\udf68", "name": "Scoops Ice Cream Parlor", "deluxeName": "Grand Victorian Gelateria"}, {"id": "taco", "icon": "\ud83c\udf2e", "name": "El Sol Taco Cantina", "deluxeName": "Hacienda Tapas Cantina"}, {"id": "noodle", "icon": "\ud83c\udf5c", "name": "Golden Wok Noodle Bar", "deluxeName": "Imperial Dragon Noodle House"}, {"id": "deli", "icon": "\ud83e\udd6a", "name": "Corner Deli & Sub Shop", "deluxeName": "Artisanal Charcuterie & Bakery"}];
 
   function getRoomDisplayName(room) {
+    if (room.customName && room.customName.trim()) return room.customName.trim();
     if (room.type === 'fastfood' && typeof room.variantIdx === 'number') {
       const v = FAST_FOOD_VARIANTS[room.variantIdx % FAST_FOOD_VARIANTS.length];
       if (v) return (room.deluxe && v.deluxeName) ? v.deluxeName : v.name;
@@ -290,6 +354,31 @@
       speed: 5.2, capacity: 48, noiseOut: 38, minStar: 3, maxCars: 8, doubleDecker: true,
       desc: 'Twin-deck 48-pax luxury shaft (up to 60F). Boards 2 adjacent floors simultaneously!'
     }
+  };
+
+  const ACHIEVEMENTS_DEF = [
+    { id: 'star2',    icon: '⭐', name: 'Skyline Pioneer',      desc: 'Reach 2-Star Rating (300+ Pop)',              check: (s) => s.starRating >= 2 },
+    { id: 'express',  icon: '⚡', name: 'Express Architect',    desc: 'Build an Express or Double-Decker Elevator',  check: (s) => s.elevators.some(e => e.type === 'elevator_exp' || e.type === 'elevator_dbl') },
+    { id: 'vip',      icon: '👑', name: 'Five-Star Hospitality',desc: 'Pass a VIP Tower Inspection',                 check: (s) => s.vipApproved },
+    { id: 'food8',    icon: '🍔', name: 'Food Court Mogul',     desc: 'Open all 8 unique Fast Food eateries',        check: (s) => new Set(s.rooms.filter(r => r.type === 'fastfood').map(r => r.variantIdx)).size >= 8 },
+    { id: 'zen500',   icon: '💎', name: 'Zero-Stress Rush',     desc: '85%+ Avg Rating with 500+ Population',        check: (s) => s.population >= 500 && s.avgRating >= 85 },
+    { id: 'tower100', icon: '🏆', name: 'Metropolis Legend',    desc: 'Achieve TOWER Status (Floor 100 Cathedral)',  check: (s) => s.starRating >= 6 }
+  ];
+
+  const FIRST_NAMES = ['Alex', 'Sarah', 'Marcus', 'Elena', 'David', 'Priya', 'Kenji', 'Maya', 'Liam', 'Chloe', 'Omar', 'Sofia', 'Noah', 'Hannah', 'Lucas', 'Zoe'];
+  const LAST_NAMES  = ['Miller', 'Chen', 'Rossi', 'Patel', 'Sato', 'Brooks', 'Kim', 'Rivera', 'Foster', 'Grant', 'Hayes', 'Park', 'Reed', 'Cole'];
+  const KID_NAMES   = ['Leo', 'Mia', 'Max', 'Lily', 'Sam', 'Ava', 'Ben', 'Ruby'];
+
+  const DIFFICULTY_DEFS = {
+    sandbox: { id: 'sandbox', label: 'Sandbox', startCash: 10000000, maintMult: 0.6,  sandboxUnlock: true,  disasters: false, satOffset: 8 },
+    normal:  { id: 'normal',  label: 'Normal',  startCash: 2200000,  maintMult: 1.0,  sandboxUnlock: false, disasters: true,  satOffset: 0 },
+    tycoon:  { id: 'tycoon',  label: 'Tycoon',  startCash: 1250000,  maintMult: 1.3,  sandboxUnlock: false, disasters: true,  satOffset: -6 }
+  };
+
+  const MAP_DEFS = {
+    downtown: { id: 'downtown', label: 'Downtown Financial', minFloor: -10, officeMult: 1.15, hotelMult: 1.0,  retailMult: 1.0,  basementCostMult: 1.0,  sunnyBias: 0.62 },
+    resort:   { id: 'resort',   label: 'Waterfront Resort',  minFloor: -4,  officeMult: 0.95, hotelMult: 1.25, retailMult: 1.1,  basementCostMult: 1.2,  sunnyBias: 0.80 },
+    bedrock:  { id: 'bedrock',  label: 'Metro Hub Bedrock',  minFloor: -10, officeMult: 1.0,  hotelMult: 1.0,  retailMult: 1.2,  basementCostMult: 0.75, sunnyBias: 0.45 }
   };
 
   const STAR_TIERS = [

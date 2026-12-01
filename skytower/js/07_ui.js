@@ -24,10 +24,18 @@
         day: document.getElementById('hud-daytype'),
         wIcon: document.getElementById('hud-weather-icon'),
         cal: document.getElementById('hud-calendar'),
-        news: document.getElementById('news-ticker-text')
+        news: document.getElementById('news-ticker-text'),
+        towerName: document.getElementById('hud-tower-name'),
+        demWork: document.getElementById('dem-work'),
+        demLive: document.getElementById('dem-live'),
+        demFood: document.getElementById('dem-food'),
+        demFun: document.getElementById('dem-fun')
       };
       this.newsTickCount = 0;
+      this.selectedDifficulty = 'normal';
+      this.selectedMap = 'downtown';
       this.bindDOM();
+      this.initTitleScreen();
       this.renderBuildItems();
       this.updateHUD();
 
@@ -47,8 +55,12 @@
       window.addEventListener('pointerdown', unlockAudio, { once: true });
       window.addEventListener('keydown', unlockAudio, { once: true });
 
-      // Click Clock to preview Dawn / Noon / Sunset / Night
+      // Click Clock to preview Dawn / Noon / Sunset / Night (requires Cheat Mode!)
       document.getElementById('btn-cycle-time').addEventListener('click', () => {
+        if (!this.sim.cheatsEnabled) {
+          this.showToast('🔒 Time-skip requires Cheat Mode (enable in ⚡ Events & Cheats).', 'warn');
+          return;
+        }
         this.audio.playClick();
         const stops = [
           { min: 6 * 60, label: 'Dawn (06:00)' },
@@ -156,9 +168,21 @@
 
       // Modals
       document.getElementById('btn-open-analytics').addEventListener('click', () => this.openAnalyticsModal());
+      const demBtn = document.getElementById('btn-open-demand');
+      if (demBtn) demBtn.addEventListener('click', () => this.openAnalyticsModal());
       document.getElementById('btn-open-finance').addEventListener('click', () => this.openFinanceModal());
       document.getElementById('btn-open-stars').addEventListener('click', () => this.openStarsModal());
+      document.getElementById('btn-rename-tower').addEventListener('click', () => this.openBookmarksModal());
+      document.getElementById('btn-bookmarks').addEventListener('click', () => this.openBookmarksModal());
+      document.getElementById('btn-directory').addEventListener('click', () => this.openDirectoryModal(''));
+      document.getElementById('btn-photo').addEventListener('click', () => this.openPhotoExportModal());
+      document.getElementById('btn-achievements').addEventListener('click', () => this.openAchievementsModal());
       document.getElementById('btn-events').addEventListener('click', () => this.openEventsModal());
+      document.getElementById('btn-undo-build').addEventListener('click', () => {
+        const res = this.sim.undoLastBuild();
+        this.showToast(res.ok ? res.msg : res.reason, res.ok ? 'info' : 'warn');
+        this.updateHUD();
+      });
       document.getElementById('btn-saveload').addEventListener('click', () => this.openSaveLoadModal());
       document.getElementById('btn-help').addEventListener('click', () => this.openHelpModal());
       document.getElementById('btn-close-modal').addEventListener('click', () => this.closeModal());
@@ -170,40 +194,72 @@
         document.getElementById('inspector-panel').classList.add('hidden');
       });
 
-      // Canvas Mouse & Touch Controls
+      // Canvas Mouse & Touch Controls (Unified Gesture State Machine: Tap vs Drag vs 2-Finger Pinch-Zoom!)
       canvas.addEventListener('contextmenu', e => e.preventDefault());
       canvas.addEventListener('wheel', (e) => {
         e.preventDefault();
         this.adjustZoom(e.deltaY < 0 ? 1.12 : 0.89);
       }, { passive: false });
 
+      const activePointers = new Map(); // pointerId -> { x, y }
+      let gestureMode = 'none'; // 'none' | 'pending_tap_or_pan' | 'panning' | 'pinching' | 'elevator_drag' | 'room_paint'
+      let downPos = { x: 0, y: 0 };
+      let downWorld = null;
+      let pinchLastDist = null;
+      let pinchLastMid = null;
+      const DRAG_THRESHOLD_PX = 10;
+
+      const getPinchMetrics = () => {
+        const pts = Array.from(activePointers.values());
+        if (pts.length < 2) return null;
+        const dx = pts[0].x - pts[1].x;
+        const dy = pts[0].y - pts[1].y;
+        return {
+          dist: Math.hypot(dx, dy),
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2
+        };
+      };
+
       canvas.addEventListener('pointerdown', (e) => {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        // Second finger landed -> immediately switch to 2-finger Pinch-Zoom + Pan (cancels tap/build!)
+        if (activePointers.size >= 2) {
+          gestureMode = 'pinching';
+          this.renderer.elevatorDrag = null;
+          this.roomPaint = null;
+          this.rightClickPending = false;
+          const pm = getPinchMetrics();
+          pinchLastDist = pm ? pm.dist : null;
+          pinchLastMid = pm ? { x: pm.midX, y: pm.midY } : null;
+          canvas.classList.remove('dragging');
+          return;
+        }
+
         const rect = canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         const world = this.renderer.screenToWorld(sx, sy);
         this.renderer.hoverTile = { x: world.x, floor: world.floor };
+        downPos = { x: e.clientX, y: e.clientY };
+        downWorld = world;
+        this.lastMouse = { x: e.clientX, y: e.clientY };
 
-        // Middle or Right button -> Pan
+        // Middle button -> Pan; Right button -> Quick-click Escape or Drag Pan
         if (e.button === 1 || e.button === 2) {
-          this.panning = true;
-          this.lastMouse = { x: e.clientX, y: e.clientY };
+          gestureMode = 'panning';
+          this.rightClickPending = (e.button === 2);
+          this.rightDownPos = { x: e.clientX, y: e.clientY };
           canvas.classList.add('dragging');
           return;
         }
 
         const { mode, itemId } = this.renderer.activeTool;
         if (mode === 'inspect') {
-          // Check if clicked entity, else start drag-pan
-          const hit = this.pickEntityAt(world.tileX, world.floor);
-          if (hit) {
-            this.renderer.selectedEntity = hit;
-            this.renderInspector();
-          } else {
-            this.panning = true;
-            this.lastMouse = { x: e.clientX, y: e.clientY };
-            canvas.classList.add('dragging');
-          }
+          // NEVER select on pointerdown! Wait to see if user drags (>10px) or taps!
+          gestureMode = 'pending_tap_or_pan';
           return;
         }
 
@@ -224,6 +280,7 @@
                 this.setTool('build', 'fastfood');
               }
               if (ROOM_DEFS[itemId].height === 1) {
+                gestureMode = 'room_paint';
                 this.roomPaint = { itemId, floor: world.floor, lastX: world.x };
               }
             }
@@ -233,29 +290,65 @@
             if (!res.ok) this.showToast(res.reason, 'error');
             this.updateHUD();
           } else if (TRANSIT_DEFS[itemId]) {
-            // Start vertical drag for elevator shaft
+            gestureMode = 'elevator_drag';
             this.renderer.elevatorDrag = { x: world.x, startFloor: world.floor, curFloor: world.floor };
           }
         }
       });
 
       window.addEventListener('pointermove', (e) => {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        // 2-Finger Pinch-to-Zoom & 2-Finger Pan
+        if (gestureMode === 'pinching' && activePointers.size >= 2) {
+          const pm = getPinchMetrics();
+          if (pm && pinchLastDist && pinchLastDist > 10) {
+            const scale = pm.dist / pinchLastDist;
+            if (Math.abs(scale - 1) > 0.008) {
+              this.adjustZoom(Math.max(0.85, Math.min(1.18, scale)));
+            }
+          }
+          if (pm && pinchLastMid) {
+            const dx = pm.midX - pinchLastMid.x;
+            const dy = pm.midY - pinchLastMid.y;
+            this.renderer.camX -= dx / (CONFIG.TILE_W * this.renderer.zoom);
+            this.renderer.camY += dy / (CONFIG.FLOOR_H * this.renderer.zoom);
+            this.clampCamera();
+          }
+          pinchLastDist = pm ? pm.dist : pinchLastDist;
+          pinchLastMid = pm ? { x: pm.midX, y: pm.midY } : pinchLastMid;
+          return;
+        }
+
         const rect = canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         const world = this.renderer.screenToWorld(sx, sy);
         this.renderer.hoverTile = { x: world.x, floor: world.floor };
 
-        if (this.panning) {
+        // Promote pending tap into smooth camera pan once finger/mouse moves past 10px!
+        if (gestureMode === 'pending_tap_or_pan' && activePointers.has(e.pointerId)) {
+          const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+          if (moved > DRAG_THRESHOLD_PX) {
+            gestureMode = 'panning';
+            this.lastMouse = { x: e.clientX, y: e.clientY };
+            canvas.classList.add('dragging');
+          }
+          return;
+        }
+
+        if (gestureMode === 'panning' && activePointers.has(e.pointerId)) {
           const dx = e.clientX - this.lastMouse.x;
           const dy = e.clientY - this.lastMouse.y;
           this.lastMouse = { x: e.clientX, y: e.clientY };
           this.renderer.camX -= dx / (CONFIG.TILE_W * this.renderer.zoom);
           this.renderer.camY += dy / (CONFIG.FLOOR_H * this.renderer.zoom);
           this.clampCamera();
-        } else if (this.renderer.elevatorDrag) {
+        } else if (gestureMode === 'elevator_drag' && this.renderer.elevatorDrag) {
           this.renderer.elevatorDrag.curFloor = world.floor;
-        } else if (this.roomPaint) {
+        } else if (gestureMode === 'room_paint' && this.roomPaint) {
           const def = ROOM_DEFS[this.roomPaint.itemId];
           if (Math.abs(world.x - this.roomPaint.lastX) >= def.width) {
             const stepX = this.roomPaint.lastX + Math.sign(world.x - this.roomPaint.lastX) * def.width;
@@ -268,13 +361,48 @@
         }
       });
 
-      window.addEventListener('pointerup', () => {
-        this.roomPaint = null;
-        if (this.panning) {
-          this.panning = false;
-          canvas.classList.remove('dragging');
+      // Right-click on any open modal or inspector closes it immediately (just like Escape!)
+      const handleGlobalRightClick = (e) => {
+        e.preventDefault();
+        this.exitAllModesAndMenus();
+      };
+      document.getElementById('modal-backdrop').addEventListener('contextmenu', handleGlobalRightClick);
+      document.getElementById('inspector-panel').addEventListener('contextmenu', handleGlobalRightClick);
+
+      const finishPointer = (e, cancelled = false) => {
+        activePointers.delete(e.pointerId);
+
+        if (gestureMode === 'pinching') {
+          if (activePointers.size < 2) {
+            pinchLastDist = null;
+            pinchLastMid = null;
+            if (activePointers.size === 0) gestureMode = 'none';
+          }
+          return;
         }
-        if (this.renderer.elevatorDrag) {
+
+        if (!cancelled && gestureMode === 'pending_tap_or_pan' && downWorld) {
+          // Clean tap/click (<10px movement) -> inspect entity (or close inspector if tapping empty sky)
+          const hit = this.pickEntityAt(downWorld.tileX, downWorld.floor);
+          if (hit) {
+            this.renderer.selectedEntity = hit;
+            this.renderInspector();
+          } else {
+            this.renderer.selectedEntity = null;
+            document.getElementById('inspector-panel').classList.add('hidden');
+          }
+        }
+
+        if (gestureMode === 'panning') {
+          canvas.classList.remove('dragging');
+          if (!cancelled && this.rightClickPending && this.rightDownPos) {
+            const dist = Math.hypot(e.clientX - this.rightDownPos.x, e.clientY - this.rightDownPos.y);
+            if (dist <= 8) this.exitAllModesAndMenus();
+          }
+          this.rightClickPending = false;
+        }
+
+        if (!cancelled && gestureMode === 'elevator_drag' && this.renderer.elevatorDrag) {
           const d = this.renderer.elevatorDrag;
           this.renderer.elevatorDrag = null;
           const itemId = this.renderer.activeTool.itemId;
@@ -282,7 +410,13 @@
           if (!res.ok) this.showToast(res.reason, 'error');
           this.updateHUD();
         }
-      });
+
+        this.roomPaint = null;
+        if (activePointers.size === 0) gestureMode = 'none';
+      };
+
+      window.addEventListener('pointerup', (e) => finishPointer(e, false));
+      window.addEventListener('pointercancel', (e) => finishPointer(e, true));
 
       // Keyboard shortcuts
       window.addEventListener('keydown', (e) => {
@@ -293,8 +427,12 @@
           this.sim.speed = this.sim.speed === 0 ? 1 : 0;
           document.querySelectorAll('.speed-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === this.sim.speed));
         } else if (e.key === 'Escape') {
-          this.setTool('inspect', null);
-          this.closeModal();
+          this.exitAllModesAndMenus();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          const res = this.sim.undoLastBuild();
+          this.showToast(res.ok ? res.msg : res.reason, res.ok ? 'info' : 'warn');
+          this.updateHUD();
         } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
           const sp = [0, 1, 2, 4][Number(e.key) - 1];
           this.sim.speed = sp;
@@ -303,7 +441,7 @@
           document.getElementById('btn-minimap').click();
         } else if (e.key.toLowerCase() === 'h') {
           const sel = document.getElementById('overlay-select');
-          const opts = ['none', 'eval', 'traffic', 'noise', 'service'];
+          const opts = ['none', 'eval', 'traffic', 'noise', 'service', 'food_reach', 'fun_reach', 'amenity_reach'];
           sel.value = opts[(opts.indexOf(sel.value) + 1) % opts.length];
           this.renderer.overlay = sel.value;
         }
@@ -410,12 +548,14 @@
         const nextH = this.sim.lobbyHeight + 1;
         const cost = nextH === 2 ? 150000 : 400000;
         upBtn.className = 'btn-hud flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border-amber-400/40 text-left whitespace-nowrap';
-        upBtn.disabled = this.sim.lobbyHeight >= 3;
+        const reqStar = nextH === 2 ? 2 : 4;
+        const canUp = this.sim.lobbyHeight < 3 && this.sim.isUnlocked(reqStar);
+        upBtn.disabled = !canUp;
         upBtn.innerHTML = `
-          <span class="text-base">⬆️</span>
+          <span class="text-base">🏛️</span>
           <div class="leading-tight">
-            <div class="text-[11px] font-semibold text-amber-200">${this.sim.lobbyHeight >= 3 ? 'Lobby Max (3x)' : `Upgrade Lobby ${nextH}x`}</div>
-            <div class="mono text-[10px] text-amber-300">${this.sim.lobbyHeight >= 3 ? 'Prestige Max' : '$' + cost.toLocaleString()}</div>
+            <div class="text-[11px] font-semibold text-amber-200">${this.sim.lobbyHeight >= 3 ? 'Grand Lobby Max (3x)' : `Fancy ${nextH}-Story Lobby`}</div>
+            <div class="mono text-[10px] text-amber-300">${this.sim.lobbyHeight >= 3 ? 'Prestige Max' : (canUp ? '$' + cost.toLocaleString() : '🔒 ' + reqStar + '★')}</div>
           </div>
         `;
         upBtn.addEventListener('click', () => {
@@ -434,6 +574,13 @@
         if (ag.state === 'inside_room' || ag.state === 'riding_elevator') continue;
         if (ag.floor === floor && Math.abs(ag.x - tileX) < 1.2) {
           return { kind: 'agent', id: ag.id };
+        }
+      }
+      // 1b. Check Stairs & Escalators (selectable for upgrading to Escalator!)
+      for (const c of this.sim.connectors) {
+        const fMatch = floorToWorldIndex(floor) >= floorToWorldIndex(c.lowFloor) && floorToWorldIndex(floor) < floorToWorldIndex(c.highFloor);
+        if (fMatch && tileX >= c.x - 0.5 && tileX <= c.x + c.width + 0.5) {
+          return { kind: 'connector', id: c.id };
         }
       }
       // 2. Check elevators
@@ -500,7 +647,12 @@
               <input id="insp-rent-slider" type="range" min="60" max="150" step="5" value="${Math.round(r.rentMult * 100)}" class="w-full accent-sky-400">
             </div>
           ` : ''}
+          <div class="flex items-center gap-1.5">
+            <input id="insp-custom-name" type="text" maxlength="28" value="${(r.customName || '').replace(/"/g, '&quot;')}" placeholder="Custom room name..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white focus:outline-none focus:border-sky-400">
+            <button id="insp-save-name" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold text-white">Rename</button>
+          </div>
           ${!r.deluxe && def.baseRent > 0 ? `<button id="insp-renovate" class="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-semibold">★ Renovate to Deluxe (+25% Income • $${Math.round(def.cost * 0.45).toLocaleString()})</button>` : (r.deluxe ? `<div class="text-amber-300 font-semibold text-[11px]">★ Deluxe Tier Active (+25% Income, +8 Satisfaction)</div>` : '')}
+          ${r.floor >= 2 && r.height === 1 ? `<button id="insp-clone-floor" class="w-full py-1.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/40 text-sky-200 font-semibold">📋 Clone Entire ${formatFloor(r.floor)} Layout → ${formatFloor(r.floor + 1)}</button>` : ''}
           ${r.infested ? `<button id="insp-exterm" class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Exterminate Roaches ($5,000)</button>` : ''}
           ${r.trash > 0 ? `
             <div class="bg-slate-800/70 rounded-lg p-2">
@@ -508,6 +660,12 @@
               <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden"><div class="h-full ${r.trash > 65 ? 'bg-red-500' : 'bg-amber-400'}" style="width:${r.trash}%"></div></div>
             </div>
           ` : ''}
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div class="bg-slate-800/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">Food Reach</div><div class="mono text-[11px] font-bold ${(r.foodReach??50)>=68?'text-emerald-400':((r.foodReach??50)>=35?'text-amber-300':'text-rose-400')}">${r.foodReach ?? 0}%</div></div>
+            <div class="bg-slate-800/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">Fun Reach</div><div class="mono text-[11px] font-bold ${(r.funReach??50)>=68?'text-emerald-400':((r.funReach??50)>=35?'text-amber-300':'text-rose-400')}">${r.funReach ?? 0}%</div></div>
+            <div class="bg-slate-800/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">Amenities</div><div class="mono text-[11px] font-bold ${(r.amenityReach??50)>=68?'text-emerald-400':((r.amenityReach??50)>=35?'text-amber-300':'text-rose-400')}">${r.amenityReach ?? 0}%</div></div>
+          </div>
+          ${r.vacant && r.leaseProgress < 100 && !r.sold ? `<div class="text-[11px] text-sky-300 bg-sky-500/10 rounded-lg px-2 py-1">🏷️ ${r.type === 'condo' ? 'Buyer Interest' : 'Lease Interest'}: <b>${r.leaseProgress || 0}%</b></div>` : ''}
           ${r.noiseSources && r.noiseSources.length ? `<div class="text-[11px] text-amber-300 bg-amber-500/10 rounded-lg px-2 py-1">🔊 Nearby Noise: ${r.noiseSources.join(', ')}</div>` : ''}
           ${r.missingAmenities && r.missingAmenities.length ? `<div class="text-[11px] text-rose-300 bg-rose-500/10 rounded-lg px-2 py-1">✕ Missing Amenities: ${r.missingAmenities.join(', ')}</div>` : ''}
           ${r.type === 'condo' ? `<div class="bg-slate-800/70 rounded-lg p-2 flex items-center justify-between text-[11px]"><span class="text-slate-300">Market Resale Value</span><span class="mono font-bold text-emerald-300">$${(r.marketValue || def.baseRent).toLocaleString()}</span></div>` : ''}
@@ -520,6 +678,23 @@
           slider.addEventListener('input', (e) => {
             r.rentMult = Number(e.target.value) / 100;
             document.getElementById('insp-rent-val').textContent = `${e.target.value}% ($${Math.round(def.baseRent * r.rentMult).toLocaleString()})`;
+          });
+        }
+        const saveNameBtn = document.getElementById('insp-save-name');
+        if (saveNameBtn) {
+          saveNameBtn.addEventListener('click', () => {
+            const val = (document.getElementById('insp-custom-name').value || '').trim();
+            r.customName = val;
+            this.showToast(val ? `Renamed to "${val}"` : 'Reset to default name', 'info');
+            this.renderInspector();
+          });
+        }
+        const cloneBtn = document.getElementById('insp-clone-floor');
+        if (cloneBtn) {
+          cloneBtn.addEventListener('click', () => {
+            const res = this.sim.cloneFloorUp(r.floor);
+            if (!res.ok) this.showToast(res.reason, 'error');
+            this.updateHUD();
           });
         }
         const renBtn = document.getElementById('insp-renovate');
@@ -561,7 +736,7 @@
         title.textContent = `${def.icon} ${def.name} #${sh.id}`;
         sub.textContent = `Span: ${formatFloor(sh.lowFloor)} – ${formatFloor(sh.highFloor)} • ${sh.cars.length}/${def.maxCars} Cars`;
 
-        const floors = getFloorsBetween(sh.lowFloor, sh.highFloor).filter(f => sh.canServeFloor(f)).reverse();
+        const floors = getFloorsBetween(sh.lowFloor, sh.highFloor).filter(f => sh.canServeFloor(f, this.sim.lobbyHeight)).reverse();
         const floorBtnsHtml = floors.map(f => {
           const active = sh.servedFloors.has(f);
           return `<button data-floor="${f}" class="el-floor-btn px-1.5 py-0.5 rounded text-[10px] mono font-bold ${active ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-400'}">${formatFloor(f)}</button>`;
@@ -681,23 +856,55 @@
             this.renderInspector();
           });
         });
+      } else if (sel.kind === 'connector') {
+        const c = this.sim.connectors.find(x => x.id === sel.id);
+        if (!c) { panel.classList.add('hidden'); return; }
+        const def = TRANSIT_DEFS[c.type];
+        const span = floorToWorldIndex(c.highFloor) - floorToWorldIndex(c.lowFloor);
+        const upCost = Math.max(0, TRANSIT_DEFS.escalator.cost - TRANSIT_DEFS.stairs.cost);
+        const canUp = c.type === 'stairs' && this.sim.isUnlocked(TRANSIT_DEFS.escalator.minStar);
+        title.textContent = `${def.icon} ${def.name}`;
+        sub.textContent = `Connects ${formatFloor(c.lowFloor)} ↔ ${formatFloor(c.highFloor)} (${span}-floor span)`;
+        body.innerHTML = `
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-slate-800/70 rounded-lg p-2"><div class="text-[10px] text-slate-400">Throughput</div><div class="mono text-xs font-bold text-sky-300">${def.capacity} pax</div></div>
+            <div class="bg-slate-800/70 rounded-lg p-2"><div class="text-[10px] text-slate-400">Daily Maint.</div><div class="mono text-xs font-bold text-rose-300">$${def.maint}/d</div></div>
+          </div>
+          ${c.type === 'stairs' ? `
+            <button id="conn-upgrade-esc" class="w-full py-2 rounded-lg ${canUp ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-slate-800 text-amber-300 opacity-60 cursor-not-allowed'} font-semibold" ${canUp ? '' : 'disabled'}>
+              ↗️ Upgrade to Escalator (${canUp ? '$' + upCost.toLocaleString() : '🔒 2★ Required'})
+            </button>
+          ` : `<div class="text-sky-300 text-[11px] bg-sky-500/10 rounded-lg px-2 py-1.5">↗️ High-throughput continuous Escalator active!</div>`}
+          <button id="conn-demolish" class="w-full py-1.5 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white font-semibold">💥 Demolish ${def.name}</button>
+        `;
+        const upBtn = document.getElementById('conn-upgrade-esc');
+        if (upBtn) {
+          upBtn.addEventListener('click', () => {
+            const res = this.sim.upgradeConnectorToEscalator(c);
+            if (!res.ok) this.showToast(res.reason, 'error');
+            else this.showToast(`Upgraded Stairs → Escalator (-$${res.cost.toLocaleString()})!`, 'success');
+            this.renderInspector();
+            this.updateHUD();
+          });
+        }
+        document.getElementById('conn-demolish').addEventListener('click', () => {
+          const idx = this.sim.connectors.indexOf(c);
+          if (idx !== -1) this.sim.connectors.splice(idx, 1);
+          this.sim.graph.invalidate();
+          this.sim.audio.playDemolish();
+          this.renderer.selectedEntity = null;
+          panel.classList.add('hidden');
+          this.showToast(`Demolished ${def.name}`, 'info');
+        });
       } else if (sel.kind === 'agent') {
         const ag = this.sim.agents.find(a => a.id === sel.id);
         if (!ag) { panel.classList.add('hidden'); return; }
         const stressLabel = ag.stress > 75 ? 'Furious (Red)' : (ag.stress > 40 ? 'Annoyed (Pink)' : 'Calm (Neutral)');
         const stressCol = ag.stress > 75 ? 'text-red-400' : (ag.stress > 40 ? 'text-pink-400' : 'text-emerald-300');
-        const roleLabels = {
-          worker: '💼 Office Worker',
-          resident: '🏠 Condo Resident',
-          mom: '👩 Condo Mom',
-          mom_kid: '👩‍👧 Condo Mom & Kid',
-          shopper: '🛍️ Visitor / Shopper',
-          guest: '🧳 Hotel Guest',
-          security: '🛡️ Security Guard',
-          housekeeper: '🧹 Housekeeper',
-          vip: '⭐ VIP Inspector'
-        };
-        title.textContent = `${roleLabels[ag.role] || ('👤 ' + ag.role.toUpperCase())} #${ag.id}`;
+        const rInfo = AGENT_ROLES[ag.role];
+        title.textContent = ag.citizenName
+          ? `${ag.citizenName} (${rInfo ? rInfo.label : ag.role})`
+          : `${rInfo ? rInfo.label : ('👤 ' + ag.role.toUpperCase())} #${ag.id}`;
         sub.textContent = `Currently on ${formatFloor(ag.floor)} • State: ${ag.state.replace('_', ' ')}`;
         body.innerHTML = `
           <div class="bg-slate-800/70 rounded-lg p-2.5 space-y-1.5">
@@ -705,6 +912,8 @@
             <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
               <div class="h-full ${ag.stress > 75 ? 'bg-red-500' : (ag.stress > 40 ? 'bg-pink-500' : 'bg-emerald-400')}" style="width:${Math.round(ag.stress)}%"></div>
             </div>
+            <div class="text-[11px] text-sky-300 bg-sky-500/10 rounded px-2 py-1">🎯 ${ag.purpose || 'In Transit'}</div>
+            <div class="text-[11px] italic text-amber-200 bg-amber-500/10 border border-amber-400/25 rounded px-2 py-1.5">💬 "${this.getAgentThought(ag)}"</div>
             <div class="flex justify-between text-slate-300 pt-1"><span>Queue Wait</span><span class="mono">${ag.waitSec.toFixed(1)}s</span></div>
             <div class="flex justify-between text-slate-300"><span>Route Legs Remaining</span><span class="mono">${Math.max(0, ag.route.length - ag.stepIdx)}</span></div>
           </div>
@@ -762,6 +971,13 @@
 
     updateHUD() {
       const d = this.hudDom;
+      if (d.towerName) d.towerName.textContent = this.sim.towerName || 'SkyTower';
+      if (d.demWork && this.sim.demand) {
+        d.demWork.style.height = `${this.sim.demand.work}%`;
+        d.demLive.style.height = `${this.sim.demand.live}%`;
+        d.demFood.style.height = `${this.sim.demand.food}%`;
+        d.demFun.style.height  = `${this.sim.demand.fun}%`;
+      }
       d.cash.textContent = `$${Math.round(this.sim.cash).toLocaleString()}`;
       const net = this.sim.lastDayNet;
       d.net.textContent = `${net >= 0 ? '+' : ''}$${Math.round(net).toLocaleString()}/day`;
@@ -781,7 +997,8 @@
       d.day.textContent = dayLabels[this.sim.dayInQuarter];
       const wMap = { sunny: ['☀️', 'Sunny'], overcast: ['☁️', 'Overcast'], rainy: ['🌧️', 'Rainy'] };
       d.wIcon.textContent = wMap[this.sim.weather][0];
-      d.cal.textContent = `Y${this.sim.year} Q${this.sim.quarter} • ${wMap[this.sim.weather][1]}`;
+      const seasons = ['', 'Spring', 'Summer', 'Autumn', 'Winter'];
+      d.cal.textContent = `Y${this.sim.year} ${seasons[this.sim.quarter]} • ${this.sim.quarter === 4 ? '❄️ Snowy' : wMap[this.sim.weather][1]}`;
       this.newsTickCount++;
       if (d.news && this.sim.newsFeed.length && this.newsTickCount % 15 === 1) {
         d.news.textContent = this.sim.newsFeed[this.sim.newsIdx % this.sim.newsFeed.length];
@@ -797,6 +1014,16 @@
       document.getElementById('modal-title').textContent = title;
       document.getElementById('modal-content').innerHTML = html;
       document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    exitAllModesAndMenus() {
+      this.setTool('inspect', null);
+      this.activeCategory = 'inspect';
+      document.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === 'inspect'));
+      this.renderBuildItems();
+      this.renderer.selectedEntity = null;
+      document.getElementById('inspector-panel').classList.add('hidden');
+      this.closeModal();
     }
 
     closeModal() {
@@ -850,7 +1077,7 @@
       this.openModal('📊 Tower Analytics & Bottleneck Monitor', `
         <div class="bg-slate-800/80 rounded-xl p-3 space-y-2">
           <div class="flex justify-between text-[10px] text-sky-300 mono pb-1 border-b border-slate-700/60">
-            <span>Engine: ${Math.round(this.sim.perf.fps)} FPS • Sim ${this.sim.perf.simMs.toFixed(2)} ms/tick</span>
+            <span>ECS 5k: ${Math.round(this.sim.perf.fps)} FPS • ${this.sim.perf.simMs.toFixed(2)} ms • ${this.sim.perf.visibleAgents} drawn</span>
             <span>Route Cache: ${this.sim.graph.cacheLookups ? Math.round((this.sim.graph.cacheHits / this.sim.graph.cacheLookups) * 100) : 100}% hit</span>
           </div>
           <div class="flex justify-between text-[11px]">
@@ -861,6 +1088,12 @@
             <div class="bg-emerald-500 h-full" style="width:${(calm / totalAg) * 100}%"></div>
             <div class="bg-pink-500 h-full" style="width:${(annoyed / totalAg) * 100}%"></div>
             <div class="bg-red-500 h-full" style="width:${(furious / totalAg) * 100}%"></div>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 pt-1 text-center">
+            <div class="bg-slate-900/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">💼 Work</div><div class="mono text-xs font-bold text-blue-300">${this.sim.demand.work}%</div></div>
+            <div class="bg-slate-900/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">🏠 Living</div><div class="mono text-xs font-bold text-emerald-300">${this.sim.demand.live}%</div></div>
+            <div class="bg-slate-900/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">🍔 Food</div><div class="mono text-xs font-bold text-orange-300">${this.sim.demand.food}%</div></div>
+            <div class="bg-slate-900/70 rounded-lg p-1.5"><div class="text-[9px] text-slate-400">🎉 Fun</div><div class="mono text-xs font-bold text-fuchsia-300">${this.sim.demand.fun}%</div></div>
           </div>
           <div class="flex flex-wrap gap-1.5 pt-1">
             ${svcCheck('security', 'Security')}
@@ -1009,9 +1242,9 @@
             <div class="font-bold text-white">Current Status: ${STAR_TIERS[this.sim.starRating - 1].label}</div>
             <div class="text-[11px] text-slate-400">Pop: ${this.sim.population.toLocaleString()} • VIP: ${this.sim.vipApproved ? 'Approved ✅' : 'Pending'} • Avg Rating: ${this.sim.avgRating}%</div>
           </div>
-          <label class="flex items-center gap-1.5 text-[11px] cursor-pointer bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-700">
-            <input id="toggle-sandbox" type="checkbox" ${this.sim.sandboxUnlock ? 'checked' : ''} class="accent-sky-400">
-            <span>Sandbox Unlock All</span>
+          <label class="flex items-center gap-1.5 text-[11px] ${this.sim.cheatsEnabled ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'} bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-700" title="${this.sim.cheatsEnabled ? 'Unlock all floors & rooms' : 'Enable Cheat Mode in ⚡ menu first'}">
+            <input id="toggle-sandbox" type="checkbox" ${this.sim.sandboxUnlock ? 'checked' : ''} ${this.sim.cheatsEnabled ? '' : 'disabled'} class="accent-sky-400">
+            <span>${this.sim.cheatsEnabled ? 'Unlock All' : '🔒 Unlock All'}</span>
           </label>
         </div>
         <div class="space-y-2">${rows}</div>
@@ -1023,32 +1256,417 @@
       });
     }
 
+    getAgentThought(ag) {
+      if (ag.state === 'waiting_elevator' && ag.waitSec > 16) return 'This elevator wait is way too long!';
+      if (ag.state === 'waiting_elevator' && ag.waitSec > 8) return 'Waiting a while for an elevator... maybe they need another car.';
+      if ((ag.maxWaitSec || 0) > 14) return 'The elevator queue back there took forever!';
+      if ((ag.stairsUsed || 0) >= 3) return 'So many stairs! My legs are exhausted.';
+      if ((ag.tripElapsedSec || 0) > 26 && ag.stress > 45) return 'Taking way too long to get where I am going.';
+      if (ag.homeRoomId) {
+        const home = this.sim.roomById.get(ag.homeRoomId);
+        if (home) {
+          if (home.noiseSources && home.noiseSources.length && home.noiseLevel > (ROOM_DEFS[home.type]?.noiseTol || 40)) {
+            return `It is way too noisy near ${home.noiseSources[0]}!`;
+          }
+          if (home.missingAmenities && home.missingAmenities.length) {
+            return `Wish this tower had ${home.missingAmenities[0]} for the rent we pay.`;
+          }
+        }
+      }
+      if (ag.stress > 75) return 'I have had it with the delays in this building!';
+      if (ag.stress > 40) return 'Running behind schedule—getting a bit annoyed.';
+      if (ag.role === 'mom_kid') return 'Taking a nice stroll through the tower with the little one!';
+      if (ag.isVip) return 'Evaluating the elevator flow and hospitality closely.';
+      return 'Smooth trip so far—this skyscraper runs great!';
+    }
+
+    // =========================================================================
+    // CHANGE #4: SEARCHABLE TENANT DIRECTORY & CITIZEN BIO MODAL
+    // =========================================================================
+    openDirectoryModal(filterText = '') {
+      const q = filterText.trim().toLowerCase();
+      const rows = [];
+      for (const r of this.sim.rooms) {
+        if (r.type !== 'condo' && r.type !== 'office') continue;
+        this.sim.ensureRoomCitizens(r);
+        const list = this.sim.citizensByRoom.get(r.id) || [];
+        for (const c of list) {
+          const rInfo = AGENT_ROLES[c.role];
+          const unitLabel = `${formatFloor(r.floor)} ${getRoomDisplayName(r)}`;
+          const hay = `${c.name} ${unitLabel} ${c.role}`.toLowerCase();
+          if (q && !hay.includes(q)) continue;
+          const activeAg = this.sim.agents.find(a => a.citizenName === c.name);
+          rows.push({ c, r, rInfo, unitLabel, activeAg });
+        }
+      }
+
+      const listHtml = rows.slice(0, 60).map(({ c, r, rInfo, unitLabel, activeAg }) => `
+        <div class="bg-slate-900/75 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2 border border-slate-800">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">${c.name} <span class="text-[10px] font-normal text-slate-400">(${rInfo ? rInfo.label : c.role})</span></div>
+            <div class="text-[10px] text-slate-400">
+              ${unitLabel} • Eval <span class="${r.satisfaction >= 75 ? 'text-emerald-400' : (r.satisfaction >= 50 ? 'text-amber-300' : 'text-rose-400')}">${r.satisfaction}%</span> • ${c.trips} trips
+              ${activeAg ? `<span class="text-sky-300 ml-1">• Active on ${formatFloor(activeAg.floor)}</span>` : ''}
+            </div>
+          </div>
+          <button data-rid="${r.id}" data-aid="${activeAg ? activeAg.id : ''}" class="dir-locate px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-[10px] font-semibold text-white shrink-0">Locate</button>
+        </div>
+      `).join('') || '<div class="text-slate-400 text-center py-4">No matching citizens found.</div>';
+
+      this.openModal(`📋 Tenant Directory (${rows.length} Named Citizens)`, `
+        <input id="dir-search" type="text" value="${filterText.replace(/"/g, '&quot;')}" placeholder="Search by name, floor (e.g. 5F), Condo, Mom..." class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400">
+        <div class="space-y-1.5 max-h-80 overflow-y-auto scrollbar-thin pr-1">${listHtml}</div>
+      `);
+
+      const inp = document.getElementById('dir-search');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+        inp.addEventListener('input', (e) => this.openDirectoryModal(e.target.value));
+      }
+      document.querySelectorAll('.dir-locate').forEach(b => {
+        b.addEventListener('click', () => {
+          const aid = Number(b.dataset.aid);
+          const rid = Number(b.dataset.rid);
+          const ag = aid ? this.sim.agentById.get(aid) : null;
+          if (ag) {
+            this.renderer.camX = ag.x;
+            this.renderer.camY = floorToWorldIndex(ag.floor);
+            this.renderer.selectedEntity = { kind: 'agent', id: ag.id };
+          } else {
+            const rm = this.sim.roomById.get(rid);
+            if (rm) {
+              this.renderer.camX = rm.x + rm.width / 2;
+              this.renderer.camY = floorToWorldIndex(rm.floor);
+              this.renderer.selectedEntity = { kind: 'room', id: rm.id };
+            }
+          }
+          this.renderInspector();
+          this.closeModal();
+        });
+      });
+    }
+
+    // =========================================================================
+    // CHANGE #5: FULL-TOWER HIGH-RES PNG PHOTO EXPORT
+    // =========================================================================
+    openPhotoExportModal() {
+      // Compute bounding box of built tower (lowest basement to highest floor)
+      let minX = 50, maxX = 94, minFIdx = -1, maxFIdx = Math.max(6, floorToWorldIndex(this.sim.highestFloor) + 2);
+      for (const fStr in this.sim.floorExtents) {
+        const f = Number(fStr);
+        const fi = floorToWorldIndex(f);
+        const ext = this.sim.floorExtents[f];
+        if (ext) {
+          minX = Math.min(minX, ext.minX - 5);
+          maxX = Math.max(maxX, ext.maxX + 5);
+          minFIdx = Math.min(minFIdx, fi - 1);
+          maxFIdx = Math.max(maxFIdx, fi + 3);
+        }
+      }
+
+      const spanX = Math.max(40, maxX - minX);
+      const spanY = Math.max(10, maxFIdx - minFIdx);
+      // Scale cleanly so even 100F towers fit crisp PNG dimensions (max ~1600x2400)
+      const zoomSnap = Math.min(1.1, Math.max(0.32, Math.min(1400 / (spanX * CONFIG.TILE_W), 2200 / (spanY * CONFIG.FLOOR_H))));
+      const outW = Math.min(1800, Math.max(640, Math.round(spanX * CONFIG.TILE_W * zoomSnap)));
+      const outH = Math.min(2400, Math.max(480, Math.round(spanY * CONFIG.FLOOR_H * zoomSnap)));
+
+      const off = document.createElement('canvas');
+      off.width = outW;
+      off.height = outH;
+
+      // Temporarily render full tower onto offscreen canvas
+      const saved = {
+        canvas: this.renderer.canvas, ctx: this.renderer.ctx,
+        w: this.renderer.w, h: this.renderer.h,
+        camX: this.renderer.camX, camY: this.renderer.camY,
+        zoom: this.renderer.zoom, hover: this.renderer.activeTool.mode
+      };
+      this.renderer.canvas = off;
+      this.renderer.ctx = off.getContext('2d');
+      this.renderer.w = outW;
+      this.renderer.h = outH;
+      this.renderer.camX = (minX + maxX) / 2;
+      this.renderer.camY = (minFIdx + maxFIdx) / 2;
+      this.renderer.zoom = zoomSnap;
+      this.renderer.activeTool.mode = 'inspect';
+      this.renderer.render(0, performance.now() / 1000);
+
+      // Clean architectural postcard stamp in bottom-right corner
+      const octx = this.renderer.ctx;
+      octx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      octx.fillRect(outW - 270, outH - 42, 258, 30);
+      octx.fillStyle = '#f8fafc';
+      octx.font = 'bold 12px Inter, sans-serif';
+      octx.textAlign = 'right';
+      octx.fillText(`${this.sim.towerName || 'SkyTower'} • ${STAR_TIERS[this.sim.starRating-1].label} • Pop ${this.sim.population.toLocaleString()} • ${this.sim.highestFloor}F`, outW - 20, outH - 22);
+
+      // Restore live renderer
+      this.renderer.canvas = saved.canvas;
+      this.renderer.ctx = saved.ctx;
+      this.renderer.w = saved.w;
+      this.renderer.h = saved.h;
+      this.renderer.camX = saved.camX;
+      this.renderer.camY = saved.camY;
+      this.renderer.zoom = saved.zoom;
+      this.renderer.activeTool.mode = saved.hover;
+
+      let dataUrl = '';
+      try { dataUrl = off.toDataURL('image/png'); } catch (e) {}
+
+      this.openModal('📸 Full-Tower Photo Snapshot', `
+        <div class="bg-slate-950 rounded-xl p-2 border border-slate-700 flex items-center justify-center max-h-80 overflow-auto">
+          ${dataUrl ? `<img src="${dataUrl}" alt="SkyTower Snapshot" class="max-w-full h-auto rounded-lg shadow-lg">` : '<div class="text-amber-300 py-6 text-center">Snapshot rendered (cross-origin export requires GitHub Pages same-origin).</div>'}
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="mono text-[11px] text-slate-400">${outW} × ${outH} px • ${this.sim.highestFloor}F • Pop ${this.sim.population.toLocaleString()}</span>
+          ${dataUrl ? `<a id="btn-dl-photo" href="${dataUrl}" download="skytower_${this.sim.highestFloor}F_pop${this.sim.population}.png" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">⬇ Download PNG</a>` : ''}
+        </div>
+      `);
+    }
+
+    openBookmarksModal() {
+      const curFloor = worldIndexToFloor(Math.max(CONFIG.MIN_FLOOR, Math.min(CONFIG.MAX_FLOOR - 1, Math.round(this.renderer.camY))));
+      const bmHtml = (this.sim.bookmarks || []).map((b, i) => `
+        <div class="bg-slate-900/75 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 border border-slate-800">
+          <div>
+            <span class="mono text-amber-300 font-bold mr-1.5">${formatFloor(b.floor)}</span>
+            <span class="text-white font-semibold">${b.label}</span>
+          </div>
+          <div class="flex gap-1">
+            <button data-bf="${b.floor}" class="bm-jump px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-semibold">Go</button>
+            <button data-bi="${i}" class="bm-del px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-600 text-slate-200 text-[10px]">&times;</button>
+          </div>
+        </div>
+      `).join('') || '<div class="text-slate-400 text-center py-2">No floor bookmarks yet.</div>';
+
+      this.openModal('🏛️ Tower Name & Floor Bookmarks', `
+        <div class="bg-slate-800/80 rounded-xl p-3 space-y-1.5">
+          <div class="text-[11px] font-semibold text-slate-300">Custom Skyscraper Name</div>
+          <div class="flex gap-2">
+            <input id="inp-tower-name" type="text" maxlength="24" value="${(this.sim.towerName || 'SkyTower').replace(/"/g, '&quot;')}" class="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1 text-xs text-white">
+            <button id="btn-save-tower-name" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Save</button>
+          </div>
+        </div>
+        <div class="bg-slate-800/80 rounded-xl p-3 space-y-2">
+          <div class="text-[11px] font-semibold text-amber-300">Pin Current View (${formatFloor(curFloor)})</div>
+          <div class="flex gap-2">
+            <input id="inp-bm-label" type="text" maxlength="24" placeholder="e.g. Food Court, Sky Lobby, Penthouse..." class="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1 text-xs text-white">
+            <button id="btn-add-bm" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold">+ Pin</button>
+          </div>
+          <div class="space-y-1.5 max-h-56 overflow-y-auto scrollbar-thin pt-1">${bmHtml}</div>
+        </div>
+      `);
+
+      document.getElementById('btn-save-tower-name').addEventListener('click', () => {
+        const v = (document.getElementById('inp-tower-name').value || '').trim();
+        this.sim.towerName = v || 'SkyTower';
+        this.updateHUD();
+        this.showToast(`Tower renamed to "${this.sim.towerName}"!`, 'success');
+      });
+      document.getElementById('btn-add-bm').addEventListener('click', () => {
+        const lbl = (document.getElementById('inp-bm-label').value || '').trim() || `Floor ${formatFloor(curFloor)}`;
+        this.sim.bookmarks.push({ floor: curFloor, label: lbl });
+        this.openBookmarksModal();
+      });
+      document.querySelectorAll('.bm-jump').forEach(b => {
+        b.addEventListener('click', () => {
+          this.renderer.camY = floorToWorldIndex(Number(b.dataset.bf));
+          this.closeModal();
+        });
+      });
+      document.querySelectorAll('.bm-del').forEach(b => {
+        b.addEventListener('click', () => {
+          this.sim.bookmarks.splice(Number(b.dataset.bi), 1);
+          this.openBookmarksModal();
+        });
+      });
+    }
+
+    openAchievementsModal() {
+      this.sim.checkAchievements();
+      const achHtml = ACHIEVEMENTS_DEF.map(a => {
+        const done = this.sim.unlockedAchievements.has(a.id);
+        return `<div class="p-2.5 rounded-xl border ${done ? 'bg-amber-500/15 border-amber-400/50' : 'bg-slate-800/70 border-slate-700'} flex items-center gap-2.5">
+          <span class="text-xl">${a.icon}</span>
+          <div class="flex-1">
+            <div class="font-bold text-xs ${done ? 'text-amber-300' : 'text-slate-200'}">${done ? '✅ ' : ''}${a.name}</div>
+            <div class="text-[10px] text-slate-400">${a.desc}</div>
+          </div>
+        </div>`;
+      }).join('');
+
+      const avgWaitAll = this.sim.elevators.length
+        ? this.sim.elevators.reduce((s, e) => s + e.avgWaitSec, 0) / this.sim.elevators.length : 0;
+      const dlxCondos = this.sim.rooms.filter(r => r.type === 'condo' && r.deluxe && !r.vacant).length;
+      const chalRow = (title, cur, goal, ok) => `
+        <div class="bg-slate-900/70 rounded-lg px-2.5 py-2 flex items-center justify-between text-[11px]">
+          <span class="${ok ? 'text-emerald-300 font-semibold' : 'text-slate-200'}">${ok ? '✅' : '🎯'} ${title}</span>
+          <span class="mono text-sky-300">${cur} / ${goal}</span>
+        </div>`;
+
+      this.openModal(`🏆 Achievements (${this.sim.unlockedAchievements.size}/${ACHIEVEMENTS_DEF.length}) & Challenges`, `
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-bold text-sky-300 uppercase tracking-wider">Active Tower Challenges</div>
+          ${chalRow('Reach 2-Star Before Year 2', `Y${this.sim.year} • ${this.sim.starRating}★`, '2★', this.sim.starRating >= 2)}
+          ${chalRow('Rush Hour Efficiency (<8s Avg Wait)', `${avgWaitAll.toFixed(1)}s`, '<8.0s', avgWaitAll < 8 && this.sim.elevators.length > 0)}
+          ${chalRow('Luxury Landlord (5 Occupied Deluxe Condos)', `${dlxCondos}`, '5', dlxCondos >= 5)}
+        </div>
+        <div class="space-y-1.5 pt-2 border-t border-slate-700/70">
+          <div class="text-[11px] font-bold text-amber-300 uppercase tracking-wider">Badges</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${achHtml}</div>
+        </div>
+      `);
+    }
+
     openEventsModal() {
-      this.openModal('⚡ Event Director & Scenarios', `
-        <p class="text-slate-300">Events trigger dynamically based on tower conditions, or you can dispatch a live test scenario right now:</p>
+      const ch = this.sim.cheatsEnabled;
+      const dis = ch ? '' : 'disabled opacity-40 cursor-not-allowed';
+      this.openModal('⚡ Event Director & Cheat Mode', `
+        <div class="bg-slate-800/90 rounded-xl p-3 flex items-center justify-between border ${ch ? 'border-amber-400/60' : 'border-slate-700'}">
+          <div>
+            <div class="text-xs font-bold ${ch ? 'text-amber-300' : 'text-white'}">${ch ? '🔓 Cheat Mode ACTIVE' : '🔒 Cheat Mode Locked (Legit Play)'}</div>
+            <div class="text-[10px] text-slate-400">Unlocks +$1M cash, time-skip clock, unlock-all, &amp; manual event triggers.</div>
+          </div>
+          <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-semibold">
+            <input id="toggle-cheat-mode" type="checkbox" ${ch ? 'checked' : ''} class="accent-amber-400">
+            <span>Cheats</span>
+          </label>
+        </div>
         <div class="grid grid-cols-2 gap-2">
           <button data-ev="vip" class="ev-trig py-2 px-3 rounded-xl bg-amber-600/80 hover:bg-amber-500 text-white font-semibold">⭐ Invite VIP Inspector</button>
-          <button data-ev="rush" class="ev-trig py-2 px-3 rounded-xl bg-sky-600/80 hover:bg-sky-500 text-white font-semibold">🚦 Trigger Rush Hour</button>
-          <button data-ev="fire" class="ev-trig py-2 px-3 rounded-xl bg-red-600/80 hover:bg-red-500 text-white font-semibold">🔥 Simulate Fire</button>
-          <button data-ev="bomb" class="ev-trig py-2 px-3 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-semibold">💣 Simulate Bomb Threat</button>
+          <button data-ev="rush" ${dis} class="ev-trig py-2 px-3 rounded-xl bg-sky-600/80 hover:bg-sky-500 text-white font-semibold">🚦 Trigger Rush Hour</button>
+          <button data-ev="fire" ${dis} class="ev-trig py-2 px-3 rounded-xl bg-red-600/80 hover:bg-red-500 text-white font-semibold">🔥 Simulate Fire</button>
+          <button data-ev="bomb" ${dis} class="ev-trig py-2 px-3 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-semibold">💣 Simulate Bomb Threat</button>
+          <button data-ev="outage" ${dis} class="ev-trig py-2 px-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-amber-300 font-semibold">⚡ Power Outage</button>
+          <button data-ev="quake" ${dis} class="ev-trig py-2 px-3 rounded-xl bg-orange-700/80 hover:bg-orange-600 text-white font-semibold">🌋 Earthquake Tremor</button>
+        </div>
+        <div class="bg-slate-800/70 rounded-xl p-2.5 flex items-center justify-between">
+          <span class="text-slate-300">Season Preview (Q4 Winter Snow, Tree &amp; Santa)</span>
+          <button id="btn-jump-winter" ${dis} class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">❄️ Winter Night</button>
         </div>
         <div class="bg-slate-800/70 rounded-xl p-2.5 flex items-center justify-between">
           <span class="text-slate-300">Grant $1,000,000 Developer Stimulus</span>
-          <button id="btn-grant-cash" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">+$1M</button>
+          <button id="btn-grant-cash" ${dis} class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">+$1M</button>
         </div>
       `);
+      document.getElementById('toggle-cheat-mode').addEventListener('change', (e) => {
+        this.sim.cheatsEnabled = e.target.checked;
+        if (!this.sim.cheatsEnabled && this.sim.difficulty !== 'sandbox') this.sim.sandboxUnlock = false;
+        this.renderBuildItems();
+        this.showToast(this.sim.cheatsEnabled ? '🔓 Cheat Mode enabled!' : '🔒 Cheat Mode locked.', 'info');
+        this.openEventsModal();
+      });
       document.querySelectorAll('.ev-trig').forEach(b => {
         b.addEventListener('click', () => {
+          if (b.disabled) return;
           this.sim.triggerEvent(b.dataset.ev);
           this.closeModal();
         });
       });
+      document.getElementById('btn-jump-winter').addEventListener('click', () => {
+        if (!this.sim.cheatsEnabled) return;
+        this.sim.quarter = 4;
+        this.sim.timeMin = 21 * 60 + 30;
+        this.updateHUD();
+        this.closeModal();
+        this.showToast('❄️ Jumped to Q4 Winter Night — watch for snowflakes, Lobby tree & Santa!', 'info');
+      });
       document.getElementById('btn-grant-cash').addEventListener('click', () => {
+        if (!this.sim.cheatsEnabled) return;
         this.sim.cash += 1000000;
         this.audio.playCash();
         this.updateHUD();
         this.showToast('+$1,000,000 added to tower treasury!', 'success');
       });
+    }
+
+    initTitleScreen() {
+      const ts = document.getElementById('title-screen');
+      if (!ts) return;
+      // Pause sim while on title screen so tower waits cleanly
+      this.sim.speed = 0;
+
+      // Refresh Continue Saved Tower button metadata if browser save exists
+      const contBtn = document.getElementById('ts-continue-save');
+      let hasSave = false;
+      try {
+        const raw = localStorage.getItem('skytower_save_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          hasSave = true;
+          const tName = parsed.towerName || 'Saved Tower';
+          const stars = parsed.starRating || 1;
+          contBtn.textContent = `💾 Continue "${tName}" (${stars}★)`;
+        }
+      } catch (e) {}
+      contBtn.disabled = !hasSave;
+
+      document.querySelectorAll('.ts-diff-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          this.selectedDifficulty = b.dataset.diff;
+          document.querySelectorAll('.ts-diff-btn').forEach(x => x.classList.toggle('active', x === b));
+        });
+      });
+      document.querySelectorAll('.ts-map-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          this.selectedMap = b.dataset.map;
+          document.querySelectorAll('.ts-map-btn').forEach(x => x.classList.toggle('active', x === b));
+        });
+      });
+
+      const launchGame = () => {
+        this.audio.init();
+        ts.classList.add('hidden');
+        this.sim.speed = 1;
+        document.querySelectorAll('.speed-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === 1));
+        this.renderBuildItems();
+        this.updateHUD();
+      };
+
+      document.getElementById('ts-start-new').addEventListener('click', () => {
+        const name = (document.getElementById('ts-tower-name').value || '').trim() || 'SkyTower';
+        this.sim.startNewGame({ towerName: name, difficulty: this.selectedDifficulty, mapType: this.selectedMap });
+        this.renderer.camX = 70;
+        this.renderer.camY = 3.5;
+        this.renderer.zoom = 1.05;
+        launchGame();
+      });
+
+      contBtn.addEventListener('click', () => {
+        try {
+          const raw = localStorage.getItem('skytower_save_v1');
+          if (!raw) return;
+          this.sim.deserialize(raw);
+          launchGame();
+          this.showToast(`Loaded "${this.sim.towerName}"!`, 'success');
+        } catch (e) { this.showToast('Could not read browser save.', 'error'); }
+      });
+
+      document.getElementById('ts-preset-3star').addEventListener('click', () => {
+        this.sim.loadSkyLobbyShowcase();
+        this.renderer.camX = 68; this.renderer.camY = 8; this.renderer.zoom = 0.65;
+        launchGame();
+      });
+
+      document.getElementById('ts-preset-5star').addEventListener('click', () => {
+        this.sim.loadMetropolisShowcase();
+        this.renderer.camX = 68; this.renderer.camY = 12; this.renderer.zoom = 0.48;
+        launchGame();
+      });
+
+      document.getElementById('ts-import-json').addEventListener('click', () => {
+        launchGame();
+        this.openSaveLoadModal();
+      });
+    }
+
+    showTitleScreen() {
+      this.closeModal();
+      this.sim.speed = 0;
+      const ts = document.getElementById('title-screen');
+      if (ts) ts.classList.remove('hidden');
     }
 
     openSaveLoadModal() {
@@ -1057,6 +1675,7 @@
           <button id="btn-save-local" class="flex-1 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">Save to Browser</button>
           <button id="btn-load-local" class="flex-1 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-semibold">Load from Browser</button>
           <button id="btn-reset-tower" class="px-3 py-2 rounded-xl bg-red-700/80 hover:bg-red-600 text-white font-semibold">New 1★</button>
+          <button id="btn-main-menu" class="px-3 py-2 rounded-xl bg-amber-600/80 hover:bg-amber-500 text-white font-semibold">🏠 Menu</button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button id="btn-load-showcase" class="py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-semibold text-[11px]">🏙️ 3-Star Sky Lobby (19F)</button>
@@ -1089,6 +1708,7 @@
           this.showToast('Tower loaded!', 'success');
         } catch (e) { this.showToast('Failed to load save.', 'error'); }
       });
+      document.getElementById('btn-main-menu').addEventListener('click', () => this.showTitleScreen());
       document.getElementById('btn-reset-tower').addEventListener('click', () => {
         this.sim.reset();
         this.renderBuildItems();

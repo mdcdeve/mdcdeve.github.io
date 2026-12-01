@@ -56,9 +56,11 @@
       }
     }
 
-    canServeFloor(f) {
+    canServeFloor(f, lobbyHeight = 1) {
       if (floorToWorldIndex(f) < floorToWorldIndex(this.lowFloor) ||
           floorToWorldIndex(f) > floorToWorldIndex(this.highFloor)) return false;
+      // Open-air multi-story lobby atrium floors (e.g. 2F in 2-story lobby) cannot be served!
+      if (f >= 2 && f <= lobbyHeight) return false;
       if (this.type === 'elevator_exp') {
         return f === 1 || f < 0 || isSkyLobbyFloor(f);
       }
