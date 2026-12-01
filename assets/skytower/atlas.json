@@ -1,0 +1,167 @@
+{
+  "meta": {
+    "style": "Classic 90s SimTower 16-bit Pixel Art",
+    "repo": "https://github.com/mdcdeve/mdcdeve.github.io",
+    "baseUrl": "https://mdcdeve.github.io/assets/skytower/"
+  },
+  "rooms": {
+    "office": {
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 80
+    },
+    "condo": {
+      "x": 0,
+      "y": 80,
+      "w": 320,
+      "h": 80
+    },
+    "lobby": {
+      "x": 0,
+      "y": 160,
+      "w": 320,
+      "h": 80
+    },
+    "fastfood": {
+      "x": 0,
+      "y": 240,
+      "w": 320,
+      "h": 80
+    },
+    "restaurant": {
+      "x": 0,
+      "y": 320,
+      "w": 320,
+      "h": 80
+    },
+    "hotel_suite": {
+      "x": 0,
+      "y": 400,
+      "w": 320,
+      "h": 80
+    },
+    "retail": {
+      "x": 0,
+      "y": 480,
+      "w": 320,
+      "h": 80
+    },
+    "theater": {
+      "x": 0,
+      "y": 560,
+      "w": 320,
+      "h": 80
+    },
+    "metro": {
+      "x": 0,
+      "y": 640,
+      "w": 320,
+      "h": 80
+    },
+    "security": {
+      "x": 0,
+      "y": 720,
+      "w": 320,
+      "h": 80
+    }
+  },
+  "roomAliases": {
+    "skylobby": "lobby",
+    "hotel_single": "hotel_suite",
+    "hotel_twin": "hotel_suite",
+    "partyhall": "restaurant",
+    "medical": "security",
+    "housekeeping": "security",
+    "recycling": "security",
+    "cathedral": "lobby"
+  },
+  "agents": {
+    "calm": {
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    },
+    "annoyed": {
+      "x": 0,
+      "y": 20,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    },
+    "furious": {
+      "x": 0,
+      "y": 40,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    },
+    "vip": {
+      "x": 0,
+      "y": 60,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    },
+    "security": {
+      "x": 0,
+      "y": 80,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    },
+    "housekeeper": {
+      "x": 0,
+      "y": 100,
+      "w": 12,
+      "h": 20,
+      "frames": 2
+    }
+  },
+  "transit": {
+    "std_closed": {
+      "x": 0,
+      "y": 0,
+      "w": 36,
+      "h": 36
+    },
+    "std_open": {
+      "x": 0,
+      "y": 36,
+      "w": 36,
+      "h": 36
+    },
+    "svc_closed": {
+      "x": 36,
+      "y": 0,
+      "w": 36,
+      "h": 36
+    },
+    "svc_open": {
+      "x": 36,
+      "y": 36,
+      "w": 36,
+      "h": 36
+    },
+    "exp_closed": {
+      "x": 72,
+      "y": 0,
+      "w": 36,
+      "h": 36
+    },
+    "exp_open": {
+      "x": 72,
+      "y": 36,
+      "w": 36,
+      "h": 36
+    },
+    "motor": {
+      "x": 108,
+      "y": 0,
+      "w": 36,
+      "h": 36
+    }
+  }
+}
