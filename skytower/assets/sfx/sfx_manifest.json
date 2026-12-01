@@ -1,0 +1,20 @@
+{
+  "baseUrl": "https://mdcdeve.github.io/skytower/assets/sfx/",
+  "effects": [
+    "bomb_beep.wav",
+    "build_thud.wav",
+    "cash_register.wav",
+    "demolish_boom.wav",
+    "elevator_ding_down.wav",
+    "elevator_ding_up.wav",
+    "elevator_doors.wav",
+    "evening_crickets.wav",
+    "fire_alarm.wav",
+    "lobby_chatter.wav",
+    "metro_horn.wav",
+    "morning_birds.wav",
+    "rain_loop.wav",
+    "star_fanfare.wav",
+    "ui_click.wav"
+  ]
+}
