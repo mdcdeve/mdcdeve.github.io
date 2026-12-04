@@ -264,9 +264,25 @@
         }
 
         if (mode === 'demolish') {
+          gestureMode = 'demolish_drag';
           const res = this.sim.demolishAt(world.x, world.floor);
-          this.showToast(res.ok ? res.msg : res.reason, res.ok ? 'info' : 'error');
+          if (res.ok) this.showToast(res.msg, 'info');
+          else this.showToast(res.reason, 'error');
+          this.lastDemolishTile = `${world.x}_${world.floor}`;
           this.updateHUD();
+          return;
+        }
+
+        if (mode === 'relocate') {
+          const res = this.sim.relocateRoom(itemId, world.x, world.floor);
+          if (!res.ok) this.showToast(res.reason, 'error');
+          else {
+            this.showToast(`📦 Relocated ${getRoomDisplayName(res.room)} to ${formatFloor(res.room.floor)} (-$5,000)!`, 'success');
+            this.setTool('inspect', null);
+            this.renderer.selectedEntity = { kind: 'room', id: res.room.id };
+            this.renderInspector();
+            this.updateHUD();
+          }
           return;
         }
 
@@ -346,6 +362,13 @@
           this.renderer.camX -= dx / (CONFIG.TILE_W * this.renderer.zoom);
           this.renderer.camY += dy / (CONFIG.FLOOR_H * this.renderer.zoom);
           this.clampCamera();
+        } else if (gestureMode === 'demolish_drag' && activePointers.has(e.pointerId)) {
+          const key = `${world.x}_${world.floor}`;
+          if (key !== this.lastDemolishTile) {
+            this.lastDemolishTile = key;
+            const res = this.sim.demolishAt(world.x, world.floor);
+            if (res.ok) this.updateHUD();
+          }
         } else if (gestureMode === 'elevator_drag' && this.renderer.elevatorDrag) {
           this.renderer.elevatorDrag.curFloor = world.floor;
         } else if (gestureMode === 'room_paint' && this.roomPaint) {
@@ -491,10 +514,15 @@
           hintTxt.textContent = `${def.name}: ${def.desc}`;
         }
         costBadge.textContent = `$${def.cost.toLocaleString()}`;
+      } else if (mode === 'relocate') {
+        hintBar.classList.remove('hidden');
+        hintBar.classList.add('flex');
+        hintTxt.textContent = 'Relocate Mode: Click a valid floor spot to move this room (keeps Deluxe tier, name & citizens). Right-click/Esc to cancel.';
+        costBadge.textContent = '$5,000';
       } else if (mode === 'demolish') {
         hintBar.classList.remove('hidden');
         hintBar.classList.add('flex');
-        hintTxt.textContent = 'Demolish Mode: Click any room, stair, escalator, or elevator shaft to remove (25% room refund).';
+        hintTxt.textContent = 'Demolish Mode: Click or drag across a floor to sweep-demolish rooms & transit (25% room refund).';
         costBadge.textContent = '';
       } else {
         hintBar.classList.add('hidden');
@@ -652,6 +680,7 @@
             <button id="insp-save-name" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold text-white">Rename</button>
           </div>
           ${!r.deluxe && def.baseRent > 0 ? `<button id="insp-renovate" class="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-semibold">★ Renovate to Deluxe (+25% Income • $${Math.round(def.cost * 0.45).toLocaleString()})</button>` : (r.deluxe ? `<div class="text-amber-300 font-semibold text-[11px]">★ Deluxe Tier Active (+25% Income, +8 Satisfaction)</div>` : '')}
+          ${r.type !== 'lobby' && r.type !== 'skylobby' ? `<button id="insp-relocate" class="w-full py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/40 text-indigo-200 font-semibold">📦 Relocate Room ($5,000)</button>` : ''}
           ${r.floor >= 2 && r.height === 1 ? `<button id="insp-clone-floor" class="w-full py-1.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/40 text-sky-200 font-semibold">📋 Clone Entire ${formatFloor(r.floor)} Layout → ${formatFloor(r.floor + 1)}</button>` : ''}
           ${r.infested ? `<button id="insp-exterm" class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Exterminate Roaches ($5,000)</button>` : ''}
           ${r.trash > 0 ? `
@@ -687,6 +716,14 @@
             r.customName = val;
             this.showToast(val ? `Renamed to "${val}"` : 'Reset to default name', 'info');
             this.renderInspector();
+          });
+        }
+        const relocBtn = document.getElementById('insp-relocate');
+        if (relocBtn) {
+          relocBtn.addEventListener('click', () => {
+            this.setTool('relocate', r.id);
+            document.getElementById('inspector-panel').classList.add('hidden');
+            this.showToast(`Click a valid spot to relocate ${getRoomDisplayName(r)} ($5,000).`, 'info');
           });
         }
         const cloneBtn = document.getElementById('insp-clone-floor');
@@ -1287,7 +1324,7 @@
       const q = filterText.trim().toLowerCase();
       const rows = [];
       for (const r of this.sim.rooms) {
-        if (r.type !== 'condo' && r.type !== 'office') continue;
+        if ((r.type !== 'condo' && r.type !== 'office') || r.vacant) continue;
         this.sim.ensureRoomCitizens(r);
         const list = this.sim.citizensByRoom.get(r.id) || [];
         for (const c of list) {
@@ -1524,6 +1561,16 @@
       const ch = this.sim.cheatsEnabled;
       const dis = ch ? '' : 'disabled opacity-40 cursor-not-allowed';
       this.openModal('⚡ Event Director & Cheat Mode', `
+        <div class="bg-slate-800/90 rounded-xl p-3 flex items-center justify-between border border-slate-700">
+          <div>
+            <div class="text-xs font-bold text-white">🔥 Fires in Closed / Unoccupied Rooms</div>
+            <div class="text-[10px] text-slate-400">Off by default — fires only spark in open, occupied rooms.</div>
+          </div>
+          <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-semibold">
+            <input id="toggle-fire-closed" type="checkbox" ${this.sim.settings && this.sim.settings.fireInClosedRooms ? 'checked' : ''} class="accent-rose-400">
+            <span>Allow</span>
+          </label>
+        </div>
         <div class="bg-slate-800/90 rounded-xl p-3 flex items-center justify-between border ${ch ? 'border-amber-400/60' : 'border-slate-700'}">
           <div>
             <div class="text-xs font-bold ${ch ? 'text-amber-300' : 'text-white'}">${ch ? '🔓 Cheat Mode ACTIVE' : '🔒 Cheat Mode Locked (Legit Play)'}</div>
@@ -1551,6 +1598,11 @@
           <button id="btn-grant-cash" ${dis} class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">+$1M</button>
         </div>
       `);
+      document.getElementById('toggle-fire-closed').addEventListener('change', (e) => {
+        if (!this.sim.settings) this.sim.settings = {};
+        this.sim.settings.fireInClosedRooms = e.target.checked;
+        this.showToast(e.target.checked ? 'Fires can now spark in closed/unoccupied rooms.' : 'Fires restricted to open, occupied rooms only.', 'info');
+      });
       document.getElementById('toggle-cheat-mode').addEventListener('change', (e) => {
         this.sim.cheatsEnabled = e.target.checked;
         if (!this.sim.cheatsEnabled && this.sim.difficulty !== 'sandbox') this.sim.sandboxUnlock = false;
@@ -1629,9 +1681,14 @@
         const name = (document.getElementById('ts-tower-name').value || '').trim() || 'SkyTower';
         this.sim.startNewGame({ towerName: name, difficulty: this.selectedDifficulty, mapType: this.selectedMap });
         this.renderer.camX = 70;
-        this.renderer.camY = 3.5;
+        this.renderer.camY = 2.5;
         this.renderer.zoom = 1.05;
         launchGame();
+        this.activeCategory = 'lobby';
+        document.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === 'lobby'));
+        this.setTool('build', 'lobby');
+        this.renderBuildItems();
+        this.showToast('Empty lot ready! Click or drag on Floor 1 to build your Main Lobby.', 'info');
       });
 
       contBtn.addEventListener('click', () => {
@@ -1642,6 +1699,12 @@
           launchGame();
           this.showToast(`Loaded "${this.sim.towerName}"!`, 'success');
         } catch (e) { this.showToast('Could not read browser save.', 'error'); }
+      });
+
+      document.getElementById('ts-preset-1star').addEventListener('click', () => {
+        this.sim.buildStarterTower();
+        this.renderer.camX = 70; this.renderer.camY = 3.5; this.renderer.zoom = 1.05;
+        launchGame();
       });
 
       document.getElementById('ts-preset-3star').addEventListener('click', () => {

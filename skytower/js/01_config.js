@@ -53,24 +53,17 @@
   const ROOM_DEFS = {
     lobby: {
       id: 'lobby', name: 'Main Lobby', cat: 'lobby', icon: '🏛️',
-      width: 10, height: 1, cost: 5000, maint: 100, maxOcc: 0,
+      width: 5, height: 1, cost: 2500, maint: 50, maxOcc: 0,
       noiseOut: 18, noiseTol: 100, openH: 0, closeH: 24, minStar: 1,
       baseRent: 0, color: '#cbd5e1', accent: '#f59e0b',
-      desc: 'Floor 1 ground lobby. Upgradeable to 2x or 3x height for prestige & capacity.'
+      desc: 'Floor 1 ground lobby (drag to extend). Upgradeable to 2x or 3x grand height.'
     },
     skylobby: {
       id: 'skylobby', name: 'Sky Lobby', cat: 'lobby', icon: '☁️',
-      width: 10, height: 1, cost: 18000, maint: 250, maxOcc: 0,
+      width: 5, height: 1, cost: 9000, maint: 125, maxOcc: 0,
       noiseOut: 14, noiseTol: 100, openH: 0, closeH: 24, minStar: 2,
       baseRent: 0, color: '#93c5fd', accent: '#3b82f6',
       desc: 'Transfer lobby on every 15th floor (15, 30, 45, 60, 75, 90) for Express Elevators.'
-    },
-    corridor: {
-      id: 'corridor', name: 'Walkway Slab', cat: 'lobby', icon: '🧱',
-      width: 8, height: 1, cost: 1200, maint: 10, maxOcc: 0,
-      noiseOut: 4, noiseTol: 100, openH: 0, closeH: 24, minStar: 1,
-      baseRent: 0, color: '#475569', accent: '#94a3b8',
-      desc: 'Structural floor corridor to connect distant elevator banks and wings.'
     },
     skybridge: {
       id: 'skybridge', name: 'Glass Sky Bridge', cat: 'lobby', icon: '🌉',
@@ -81,7 +74,7 @@
     },
     office: {
       id: 'office', name: 'Office', cat: 'rooms', icon: '💼',
-      width: 9, height: 1, cost: 40000, maint: 400, maxOcc: 6,
+      width: 10, height: 1, cost: 40000, maint: 400, maxOcc: 6,
       noiseOut: 15, noiseTol: 65, openH: 8, closeH: 17, minStar: 1,
       baseRent: 10000, color: '#3b82f6', accent: '#93c5fd',
       desc: 'Weekday 8:00–17:00 rent income. Drives heavy morning, lunch & evening peaks.'
@@ -102,7 +95,7 @@
     },
     restaurant: {
       id: 'restaurant', name: 'Restaurant', cat: 'rooms', icon: '🍽️',
-      width: 18, height: 1, cost: 140000, maint: 1600, maxOcc: 22,
+      width: 16, height: 1, cost: 140000, maint: 1600, maxOcc: 22,
       noiseOut: 36, noiseTol: 72, openH: 11, closeH: 22, minStar: 2,
       baseRent: 580, color: '#e11d48', accent: '#fda4af',
       desc: 'Upscale dining. Required for VIP inspections. Generates trash & evening traffic.'
@@ -302,6 +295,7 @@
 
   function getRoomDisplayName(room) {
     if (room.customName && room.customName.trim()) return room.customName.trim();
+    if (room.type === 'office' && !room.vacant && room.businessName) return room.businessName;
     if (room.type === 'fastfood' && typeof room.variantIdx === 'number') {
       const v = FAST_FOOD_VARIANTS[room.variantIdx % FAST_FOOD_VARIANTS.length];
       if (v) return (room.deluxe && v.deluxeName) ? v.deluxeName : v.name;
@@ -365,9 +359,25 @@
     { id: 'tower100', icon: '🏆', name: 'Metropolis Legend',    desc: 'Achieve TOWER Status (Floor 100 Cathedral)',  check: (s) => s.starRating >= 6 }
   ];
 
-  const FIRST_NAMES = ['Alex', 'Sarah', 'Marcus', 'Elena', 'David', 'Priya', 'Kenji', 'Maya', 'Liam', 'Chloe', 'Omar', 'Sofia', 'Noah', 'Hannah', 'Lucas', 'Zoe'];
-  const LAST_NAMES  = ['Miller', 'Chen', 'Rossi', 'Patel', 'Sato', 'Brooks', 'Kim', 'Rivera', 'Foster', 'Grant', 'Hayes', 'Park', 'Reed', 'Cole'];
-  const KID_NAMES   = ['Leo', 'Mia', 'Max', 'Lily', 'Sam', 'Ava', 'Ben', 'Ruby'];
+  const FIRST_NAMES = [
+    'Alex', 'Sarah', 'Marcus', 'Elena', 'David', 'Priya', 'Kenji', 'Maya', 'Liam', 'Chloe',
+    'Omar', 'Sofia', 'Noah', 'Hannah', 'Lucas', 'Zoe', 'Ethan', 'Nadia', 'Julian', 'Tessa',
+    'Victor', 'Amina', 'Caleb', 'claire', 'Owen', 'Freya', 'Mateo', 'Grace', 'Isaac', 'Leila',
+    'Arthur', 'Naomi', 'Theo', 'Audrey', 'Gavin', 'Ivy'
+  ].map(n => n[0].toUpperCase() + n.slice(1));
+  const LAST_NAMES = [
+    'Miller', 'Chen', 'Rossi', 'Patel', 'Sato', 'Brooks', 'Kim', 'Rivera', 'Foster', 'Grant',
+    'Hayes', 'Park', 'Reed', 'Cole', 'Vargas', 'Kowalski', 'Bauer', 'Nakamura', 'Sinclair', 'Diaz',
+    'Wallace', 'Bennett', 'Holloway', 'Mercer', 'Keller', 'Okafor', 'Delgado', 'Sorensen', 'Whitman', 'Quinn',
+    'Fletcher', 'Gallagher', 'Alvarez', 'Houghton', 'Morales', 'Tanner'
+  ];
+  const KID_NAMES = ['Leo', 'Mia', 'Max', 'Lily', 'Sam', 'Ava', 'Ben', 'Ruby', 'Eli', 'Nora', 'Toby', 'Zara', 'Milo', 'Eva'];
+  const BUSINESS_NAMES = [
+    'Apex Systems', 'Summit Law', 'Vanguard Media', 'Horizon Design', 'Meridian Capital', 'Sterling PR',
+    'Atlas Logistics', 'Cobalt Studios', 'Beacon Consulting', 'Solstice Tech', 'Northstar Arch', 'Pinnacle Ventures',
+    'Keystone Finance', 'Veritas Labs', 'Pacific Realty', 'Redwood Digital', 'Ironclad Legal', 'Crestline Group',
+    'Harbor Analytics', 'Orion Software', 'Lumina Creative', 'Clearview Tax', 'Metro Partners', 'Skyline Solutions'
+  ];
 
   const DIFFICULTY_DEFS = {
     sandbox: { id: 'sandbox', label: 'Sandbox', startCash: 10000000, maintMult: 0.6,  sandboxUnlock: true,  disasters: false, satOffset: 8 },

@@ -46,6 +46,12 @@
       if (hudTimer >= 0.2) {
         hudTimer = 0;
         ui.updateHUD();
+        let movingCars = 0;
+        for (let i = 0; i < sim.elevators.length; i++) {
+          const cs = sim.elevators[i].cars;
+          for (let j = 0; j < cs.length; j++) if (cs[j].state === 'moving') movingCars++;
+        }
+        audio.updateDynamicMix(renderer.zoom, renderer.camY, sim.agents.length, movingCars);
       }
 
       requestAnimationFrame(loop);

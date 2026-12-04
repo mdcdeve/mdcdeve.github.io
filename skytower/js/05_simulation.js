@@ -35,6 +35,7 @@
       this.difficulty = 'normal';
       this.mapType = 'downtown';
       this.cheatsEnabled = false;
+      this.settings = { fireInClosedRooms: false };
       this.demand = { work: 72, live: 65, food: 78, fun: 60 };
       this.bookmarks = [
         { floor: 1, label: 'Main Lobby' },
@@ -86,7 +87,10 @@
       this.newsFeed = ['Welcome to SkyTower Architect! Keep Condos quiet and well-serviced to boost resale value.'];
       this.newsIdx = 0;
       this.undoStack = [];
-      this.citizensByRoom = new Map(); // Persistent named residents & office workers per room!
+      this.citizensByRoom = new Map(); // Persistent named residents & office workers per occupied room!
+      this.activeCitizenNames = new Set(); // Guarantees zero duplicate citizens across the entire tower!
+      this.citizenPool = []; // Recycled citizens who moved out or switched jobs
+      this.businessIdx = 0;
       this.unlockedAchievements = new Set();
 
       // Entities
@@ -99,9 +103,9 @@
       this.roomsByFloor = new Map();
       this.shaftById = new Map();
       this.agentById = new Map();
-      this.floorsBuilt = new Set([1]); // floors with slab/corridor
+      this.floorsBuilt = new Set(); // Starts as an empty lot until player places Floor 1 Lobby!
       this.highestFloor = 1;
-      this.floorExtents = { 1: { minX: 48, maxX: 92 } };
+      this.floorExtents = {};
 
       // Agents + Zero-GC TypedArray ECS Render Buffer (supports 5,000+ concurrent agents!)
       this.agents = [];
@@ -128,16 +132,15 @@
       this.onStarChange = null;
       this.onEventUpdate = null;
 
-      this.buildStarterTower();
+      // New games start on a clean empty lot (use Test Level presets for pre-built towers!)
+      this.recalcMetrics();
+      this.packAgentRenderBuffer();
     }
 
     buildStarterTower() {
-      // Main Lobby across center of Floor 1 (50..94) + starter Underground Car Park in B1
-      this.placeRoomInternal('lobby', 50, 1, true);
-      this.placeRoomInternal('lobby', 60, 1, true);
-      this.placeRoomInternal('lobby', 70, 1, true);
-      this.placeRoomInternal('lobby', 80, 1, true);
-      this.placeRoomInternal('lobby', 84, 1, true);
+      this.reset();
+      // Main Lobby across center of Floor 1 (50..95, 5-wide sections) + starter Underground Car Park in B1
+      for (let lx = 50; lx < 95; lx += 5) this.placeRoomInternal('lobby', lx, 1, true);
       this.placeRoomInternal('parking_space', 52, -1, true);
       this.placeRoomInternal('parking_space', 76, -1, true);
 
@@ -233,19 +236,30 @@
       for (const el of this.elevators) {
         for (const f of getFloorsBetween(el.lowFloor, el.highFloor)) this.ensureFloorExtent(f, el.x - 2, el.x + el.width + 2);
       }
-      if (!this.floorExtents[1]) this.ensureFloorExtent(1, 50, 94);
+      // Keep Floor 1 empty if no structures exist on the lot yet
     }
 
-    // Check overlap for placing a room
-    canPlaceRoom(type, x, floor) {
+    // Check overlap for placing or relocating a room (ignoreRoomId skips self-overlap during Move/Relocate!)
+    canPlaceRoom(type, x, floor, ignoreRoomId = null) {
       const def = ROOM_DEFS[type];
       if (!def) return { ok: false, reason: 'Unknown room' };
       if (!this.isUnlocked(def.minStar)) return { ok: false, reason: `Requires ${def.minStar}-Star rating` };
       if (x < 2 || x + def.width > CONFIG.GRID_WIDTH - 2) return { ok: false, reason: 'Out of horizontal bounds' };
 
-      // Floor rules
+      // Floor rules + Continuous Single-Lobby Rule (no split lobbies or scaffolding gaps!)
       if (type === 'lobby' && floor !== 1) return { ok: false, reason: 'Main Lobby must be on Floor 1' };
       if (type === 'skylobby' && !isSkyLobbyFloor(floor)) return { ok: false, reason: 'Sky Lobby must be on 15F, 30F, 45F, 60F, 75F, or 90F' };
+      if (type === 'lobby' || type === 'skylobby') {
+        const existingLobby = this.rooms.find(r => r.type === type && r.floor === floor);
+        if (existingLobby) {
+          // Must touch the left or right end of the continuous lobby!
+          const touchesLeft = (x + def.width) >= existingLobby.x && x < existingLobby.x;
+          const touchesRight = x <= (existingLobby.x + existingLobby.width) && (x + def.width) > (existingLobby.x + existingLobby.width);
+          if (!touchesLeft && !touchesRight) {
+            return { ok: false, reason: 'Lobby must be ONE continuous hall — place directly beside the left or right end!' };
+          }
+        }
+      }
       if (def.basementOnly && (floor >= 1 || floor < -7)) return { ok: false, reason: 'Must be built in Basements B1–B7' };
       if (def.deepBasementOnly && floor !== -10) return { ok: false, reason: 'Metro Station must be placed at B10 (spans B10–B8)' };
       if (def.topFloorOnly && floor !== 99 && floor !== 100) return { ok: false, reason: 'Must be placed at Floor 99 (spans 99F–100F)' };
@@ -292,9 +306,11 @@
         }
       }
 
-      // Check collision with existing rooms
+      // Check collision with existing rooms (lobby extension auto-snaps flush to its own edge!)
       const spannedFloors = getFloorsBetween(floor, topFloor);
       for (const r of this.rooms) {
+        if (ignoreRoomId !== null && r.id === ignoreRoomId) continue;
+        if ((type === 'lobby' || type === 'skylobby') && r.type === type && r.floor === floor) continue;
         const rTop = r.floor > 0 ? r.floor + r.height - 1 : worldIndexToFloor(floorToWorldIndex(r.floor) + r.height - 1);
         const rFloors = getFloorsBetween(r.floor, rTop);
         const floorOverlap = spannedFloors.some(sf => rFloors.includes(sf));
@@ -305,8 +321,31 @@
 
       // Classic SimTower rule: Rooms can be placed freely behind/across elevator shafts!
 
-      if (this.cash < def.cost) return { ok: false, reason: `Need $${def.cost.toLocaleString()}` };
+      const reqCash = ignoreRoomId !== null ? 5000 : def.cost;
+      if (this.cash < reqCash) return { ok: false, reason: `Need $${reqCash.toLocaleString()}` };
       return { ok: true };
+    }
+
+    relocateRoom(roomId, newX, newFloor) {
+      const r = this.roomById.get(roomId);
+      if (!r) return { ok: false, reason: 'Room no longer exists' };
+      if (r.type === 'lobby' || r.type === 'skylobby') return { ok: false, reason: 'Lobbies cannot be relocated' };
+      const chk = this.canPlaceRoom(r.type, newX, newFloor, r.id);
+      if (!chk.ok) return chk;
+      const moveFee = 5000;
+      this.cash -= moveFee;
+      this.dayExpense += moveFee;
+      const oldList = this.roomsByFloor.get(floorToWorldIndex(r.floor));
+      if (oldList) { const idx = oldList.indexOf(r); if (idx !== -1) oldList.splice(idx, 1); }
+      r.x = newX;
+      r.floor = newFloor;
+      const newFi = floorToWorldIndex(newFloor);
+      if (!this.roomsByFloor.has(newFi)) this.roomsByFloor.set(newFi, []);
+      this.roomsByFloor.get(newFi).push(r);
+      this.recalcFloorExtents();
+      this.recalcMetrics();
+      this.audio.playBuild();
+      return { ok: true, room: r };
     }
 
     placeRoomInternal(type, x, floor, free = false) {
@@ -319,6 +358,28 @@
         this.cash -= effCost;
         this.dayExpense += effCost;
         this.quarterExpense += effCost;
+      }
+
+      // Auto-merge into ONE continuous Lobby / Sky Lobby room when extending!
+      if (type === 'lobby' || type === 'skylobby') {
+        const existing = this.rooms.find(r => r.type === type && r.floor === floor);
+        if (existing) {
+          const extendLeft = x < existing.x;
+          if (extendLeft) {
+            const addW = def.width;
+            existing.x = Math.max(2, existing.x - addW);
+            existing.width += addW;
+          } else {
+            const addW = Math.min(def.width, (CONFIG.GRID_WIDTH - 2) - (existing.x + existing.width));
+            existing.width += addW;
+          }
+          this.ensureFloorExtent(floor, existing.x, existing.x + existing.width);
+          if (!free) {
+            this.audio.playBuild();
+            this.recalcMetrics();
+          }
+          return { ok: true, room: existing };
+        }
       }
 
       const room = {
@@ -561,8 +622,8 @@
       this.cash = 1850000;
       this.lobbyHeight = 2;
 
-      // Main Lobby (1F, 2x height)
-      for (let lx = 44; lx <= 84; lx += 10) this.placeRoomInternal('lobby', lx, 1, true);
+      // Main Lobby (1F, 2x height, 5-wide sections)
+      for (let lx = 44; lx <= 90; lx += 5) this.placeRoomInternal('lobby', lx, 1, true);
       // Basements B1-B2: Parking & Recycling
       this.placeRoomInternal('parking_ramp', 46, -1, true);
       this.placeRoomInternal('parking_space', 58, -1, true);
@@ -603,7 +664,7 @@
       }
 
       // 15F Sky Lobby!
-      for (let sx = 46; sx <= 86; sx += 10) this.placeRoomInternal('skylobby', sx, 15, true);
+      for (let sx = 46; sx <= 91; sx += 5) this.placeRoomInternal('skylobby', sx, 15, true);
 
       // Upper Tower (16F-19F): Hotels, Suite, Condos
       for (let hx = 46; hx <= 64; hx += 6) this.placeRoomInternal('hotel_single', hx, 16, true);
@@ -652,8 +713,8 @@
       this.cash = 4500000;
       this.lobbyHeight = 3;
 
-      // Main Lobby (1F, 3x Grand Height)
-      for (let lx = 36; lx <= 96; lx += 10) this.placeRoomInternal('lobby', lx, 1, true);
+      // Main Lobby (1F, 3x Grand Height, 5-wide sections)
+      for (let lx = 36; lx <= 101; lx += 5) this.placeRoomInternal('lobby', lx, 1, true);
 
       // Deep Underground Metro Station (B10–B8) + Parking & Recycling (B1–B3)
       this.placeRoomInternal('metro', 56, -10, true);
@@ -708,7 +769,7 @@
       }
 
       // 15F Sky Lobby
-      for (let sx = 40; sx <= 90; sx += 10) this.placeRoomInternal('skylobby', sx, 15, true);
+      for (let sx = 40; sx <= 95; sx += 5) this.placeRoomInternal('skylobby', sx, 15, true);
 
       // Mid Tower Corporate & Retail (16F–29F)
       this.placeRoomInternal('retail', 42, 16, true);
@@ -725,7 +786,7 @@
       }
 
       // 30F Sky Lobby
-      for (let sx = 46; sx <= 86; sx += 10) this.placeRoomInternal('skylobby', sx, 30, true);
+      for (let sx = 46; sx <= 91; sx += 5) this.placeRoomInternal('skylobby', sx, 30, true);
 
       // Luxury Penthouse Condos & Suites (31F–35F)
       for (let f = 31; f <= 35; f++) {
@@ -822,11 +883,31 @@
       });
       if (rIdx !== -1) {
         const r = this.rooms[rIdx];
-        if (r.type === 'lobby' && this.rooms.filter(rm => rm.type === 'lobby').length <= 1) {
-          return { ok: false, reason: 'Cannot demolish the last Main Lobby section' };
+        if (r.type === 'lobby' || r.type === 'skylobby') {
+          if (r.width > 5) {
+            // Trim 5 tiles from whichever outer end was clicked (keeps lobby continuous!)
+            const distLeft = x - r.x;
+            const distRight = (r.x + r.width) - x;
+            if (distLeft <= distRight) {
+              r.x += 5;
+              r.width -= 5;
+            } else {
+              r.width -= 5;
+            }
+            const refund = Math.round(ROOM_DEFS[r.type].cost * 0.25);
+            this.cash += refund;
+            this.recalcFloorExtents();
+            this.audio.playDemolish();
+            this.recalcMetrics();
+            return { ok: true, msg: `Trimmed ${ROOM_DEFS[r.type].name} by 5 tiles (+$${refund.toLocaleString()})` };
+          }
+          if (r.type === 'lobby' && this.rooms.length > 1) {
+            return { ok: false, reason: 'Cannot demolish the last Main Lobby section while other rooms exist' };
+          }
         }
         const refund = Math.round(ROOM_DEFS[r.type].cost * 0.25);
         this.cash += refund;
+        this.releaseRoomCitizens(r);
         this.rooms.splice(rIdx, 1);
         this.roomById.delete(r.id);
         const rList = this.roomsByFloor.get(floorToWorldIndex(r.floor));
@@ -1015,13 +1096,15 @@
         const def = ROOM_DEFS[r.type];
         maintCost += Math.round(def.maint * dDef.maintMult);
 
-        // Trash & Infestation check
-        if (r.type === 'fastfood' || r.type === 'restaurant' || r.type === 'office') {
+        // Trash & Infestation check (only active at 3-Star+ once Recycling Centers unlock!)
+        if (this.starRating >= 3 && (r.type === 'fastfood' || r.type === 'restaurant' || r.type === 'office')) {
           r.trash = hasRecycling ? Math.max(0, r.trash - 20) : Math.min(100, r.trash + 18);
           if (r.trash >= 85 && !r.infested) {
             r.infested = true;
-            this.notify(`Roach infestation in ${def.name} (${formatFloor(r.floor)})! Build a Recycling Center or exterminate.`, 'warn');
+            this.notify(`Roach infestation in ${getRoomDisplayName(r)} (${formatFloor(r.floor)})! Build a Recycling Center or exterminate.`, 'warn');
           }
+        } else if (this.starRating < 3) {
+          r.trash = 0;
         }
         if (def.isHotel && r.dirty) {
           r.infested = true;
@@ -1234,6 +1317,7 @@
           ag.stepIdx++;
           ag.state = 'walking';
           ag.inCarId = null;
+          ag.queueSide = 0;
           shaft.totalServed++;
           activity = true;
         }
@@ -1433,6 +1517,22 @@
         if (ag.state === 'waiting_elevator') {
           ag.waitSec += dt;
           if (ag.waitSec > (ag.maxWaitSec || 0)) ag.maxWaitSec = ag.waitSec;
+          const qShaft = this.shaftById.get(ag.inShaftId);
+          if (qShaft && qShaft.waitQueues[ag.floor]) {
+            const qArr = qShaft.waitQueues[ag.floor];
+            const side = ag.queueSide || -1;
+            let sideRank = 0;
+            for (let qi = 0; qi < qArr.length; qi++) {
+              if (qArr[qi] === ag.id) break;
+              const other = this.agentById.get(qArr[qi]);
+              if (other && (other.queueSide || -1) === side) sideRank++;
+            }
+            const slotX = side < 0
+              ? (qShaft.x - 0.65 - Math.min(12, sideRank) * 0.72)
+              : (qShaft.x + qShaft.width + 0.65 + Math.min(12, sideRank) * 0.72);
+            ag.x += (slotX - ag.x) * Math.min(1, dt * 8);
+            ag.facingLeft = (side > 0); // Face toward the elevator shaft!
+          }
           // Stress rises every second waiting
           const stressRate = ag.role === 'resident' || ag.isVip ? 3.8 : 2.5;
           ag.stress = Math.min(100, ag.stress + stressRate * dt);
@@ -1480,7 +1580,17 @@
           continue;
         }
 
-        const targetX = step.type === 'walk' ? step.targetX : step.x;
+        // For elevators, walk to the NEAR EDGE (left or right side) rather than standing on top of the shaft!
+        let targetX = step.type === 'walk' ? step.targetX : step.x;
+        let approachShaft = null;
+        if (step.type === 'elevator') {
+          approachShaft = this.shaftById.get(step.transitId);
+          if (approachShaft) {
+            const mid = approachShaft.x + approachShaft.width * 0.5;
+            if (!ag.queueSide) ag.queueSide = ag.x <= mid ? -1 : 1;
+            targetX = ag.queueSide < 0 ? (approachShaft.x - 0.55) : (approachShaft.x + approachShaft.width + 0.55);
+          }
+        }
         const dx = targetX - ag.x;
         const move = ag.speed * dt;
         if (Math.abs(dx) <= move) {
@@ -1494,7 +1604,7 @@
             ag.state = 'using_connector';
             ag.connProgress = 0;
           } else if (step.type === 'elevator') {
-            const shaft = this.shaftById.get(step.transitId);
+            const shaft = approachShaft || this.shaftById.get(step.transitId);
             if (!shaft) { ag.state = 'despawn'; continue; }
             if (!shaft.waitQueues[ag.floor]) shaft.waitQueues[ag.floor] = [];
             shaft.waitQueues[ag.floor].push(ag.id);
@@ -1896,6 +2006,9 @@
             if (r.unhappyHours >= 3) {
               r.vacant = true;
               r.occupants = 0;
+              r.workersInside = 0;
+              r.businessName = '';
+              this.releaseRoomCitizens(r);
               const reasons = [];
               if (noisePenalty > 6) reasons.push(`Noise ${r.noiseLevel}dB`);
               if (pricePenalty > 8) reasons.push('High Rent');
@@ -1908,7 +2021,9 @@
             if (r.type === 'office') {
               r.vacant = false;
               r.unhappyHours = 0;
-              this.pushNews(`💼 New tenants leased Office on ${formatFloor(r.floor)}!`);
+              r.businessName = BUSINESS_NAMES[(this.businessIdx++) % BUSINESS_NAMES.length];
+              this.ensureRoomCitizens(r);
+              this.pushNews(`💼 ${r.businessName} moved into Office on ${formatFloor(r.floor)}!`);
             }
           } else if (r.satisfaction >= 45) {
             r.unhappyHours = Math.max(0, (r.unhappyHours || 0) - 1);
@@ -2002,8 +2117,11 @@
               this.addFloatingText(r.x + r.width / 2, r.floor, `+$${salePrice.toLocaleString()}`, '#4ade80');
               this.pushNews(`🏠 ${getRoomDisplayName(r)} on ${formatFloor(r.floor)} SOLD for $${salePrice.toLocaleString()}!`);
             } else if (r.type === 'office') {
-              this.pushNews(`💼 ${getRoomDisplayName(r)} on ${formatFloor(r.floor)} has been LEASED!`);
+              r.businessName = BUSINESS_NAMES[(this.businessIdx++) % BUSINESS_NAMES.length];
+              this.ensureRoomCitizens(r);
+              this.pushNews(`💼 ${r.businessName} leased Office on ${formatFloor(r.floor)}!`);
             }
+            if (r.type === 'condo') this.ensureRoomCitizens(r);
           }
         }
       }
@@ -2119,8 +2237,21 @@
         return;
       }
       if (type === 'fire') {
-        const elig = this.rooms.filter(r => r.type !== 'lobby' && r.type !== 'skylobby');
-        if (!elig.length) return;
+        const hourNow = this.timeMin / 60;
+        const isWknd = this.dayInQuarter === 3;
+        const elig = this.rooms.filter(r => {
+          if (r.type === 'lobby' || r.type === 'skylobby' || r.buildTimer > 0) return false;
+          if (this.settings && this.settings.fireInClosedRooms) return true;
+          if (r.vacant) return false;
+          const d = ROOM_DEFS[r.type];
+          if (r.type === 'office') return !isWknd && hourNow >= 8 && hourNow < 17 && (r.workersInside > 0);
+          if (r.type === 'condo' || d.isHotel || d.cat === 'services') return true;
+          return hourNow >= d.openH && hourNow < d.closeH;
+        });
+        if (!elig.length) {
+          this.notify('No open/occupied rooms available for a fire right now.', 'info');
+          return;
+        }
         const rm = elig[Math.floor(Math.random() * elig.length)];
         rm.onFire = true;
         const dispatched = this.dispatchSecurityTo(rm);
@@ -2259,24 +2390,65 @@
       if (this.onEventUpdate) this.onEventUpdate(null);
     }
 
+    drawUniqueCitizen(role, roomId) {
+      // 35% chance to pull a recycled citizen from the city pool (switched jobs / moved units!) without duplicating
+      if (this.citizenPool.length > 0 && Math.random() < 0.35) {
+        for (let i = 0; i < this.citizenPool.length; i++) {
+          const cand = this.citizenPool[i];
+          if (!this.activeCitizenNames.has(cand.baseName)) {
+            this.citizenPool.splice(i, 1);
+            this.activeCitizenNames.add(cand.baseName);
+            const displayName = role === 'mom_kid'
+              ? `${cand.first} & ${KID_NAMES[Math.floor(Math.random() * KID_NAMES.length)]} ${cand.last}`
+              : cand.baseName;
+            return { name: displayName, baseName: cand.baseName, first: cand.first, last: cand.last, role, homeRoomId: roomId, trips: cand.trips || 0 };
+          }
+        }
+      }
+      // Otherwise generate a brand-new unique citizen from the large name pool
+      for (let tries = 0; tries < 40; tries++) {
+        const fn = FIRST_NAMES[Math.floor(Math.random() * FIRST_NAMES.length)];
+        const ln = LAST_NAMES[Math.floor(Math.random() * LAST_NAMES.length)];
+        const baseName = `${fn} ${ln}`;
+        if (!this.activeCitizenNames.has(baseName)) {
+          this.activeCitizenNames.add(baseName);
+          const displayName = role === 'mom_kid'
+            ? `${fn} & ${KID_NAMES[Math.floor(Math.random() * KID_NAMES.length)]} ${ln}`
+            : baseName;
+          return { name: displayName, baseName, first: fn, last: ln, role, homeRoomId: roomId, trips: 0 };
+        }
+      }
+      const fallback = `Citizen #${this.nextAgentId++}`;
+      return { name: fallback, baseName: fallback, first: fallback, last: '', role, homeRoomId: roomId, trips: 0 };
+    }
+
+    releaseRoomCitizens(room) {
+      const list = this.citizensByRoom.get(room.id);
+      if (!list) return;
+      for (const c of list) {
+        if (c.baseName) this.activeCitizenNames.delete(c.baseName);
+        if (c.first && c.last && this.citizenPool.length < 180) {
+          this.citizenPool.push({ baseName: c.baseName, first: c.first, last: c.last, trips: c.trips });
+        }
+      }
+      this.citizensByRoom.delete(room.id);
+    }
+
     ensureRoomCitizens(room) {
       if (room.type !== 'condo' && room.type !== 'office') return;
+      if (room.vacant) {
+        this.releaseRoomCitizens(room);
+        return;
+      }
       if (this.citizensByRoom.has(room.id)) return;
+      if (room.type === 'office' && !room.customName) {
+        room.businessName = BUSINESS_NAMES[(this.businessIdx++) % BUSINESS_NAMES.length];
+      }
       const count = room.type === 'condo' ? 3 : 5;
       const list = [];
       for (let i = 0; i < count; i++) {
-        const fn = FIRST_NAMES[(room.id * 7 + i * 3) % FIRST_NAMES.length];
-        const ln = LAST_NAMES[(room.id * 5 + i * 2) % LAST_NAMES.length];
-        let role = 'worker';
-        let name = `${fn} ${ln}`;
-        if (room.type === 'condo') {
-          role = i === 0 ? 'mom_kid' : (i === 1 ? 'mom' : 'resident');
-          if (role === 'mom_kid') {
-            const kn = KID_NAMES[(room.id + i) % KID_NAMES.length];
-            name = `${fn} & ${kn} ${ln}`;
-          }
-        }
-        list.push({ name, role, homeRoomId: room.id, trips: 0 });
+        const role = room.type === 'condo' ? (i === 0 ? 'mom_kid' : (i === 1 ? 'mom' : 'resident')) : 'worker';
+        list.push(this.drawUniqueCitizen(role, room.id));
       }
       this.citizensByRoom.set(room.id, list);
     }
@@ -2385,6 +2557,7 @@
       room.vacant = false;
       room.unhappyHours = 0;
       room.occupants = ROOM_DEFS.condo.maxOcc;
+      this.ensureRoomCitizens(room);
       this.audio.playCash();
       this.addFloatingText(room.x + room.width / 2, room.floor, `+$${val.toLocaleString()}`, '#4ade80');
       this.pushNews(`🏠 ${room.deluxe ? 'Deluxe ' : ''}Condo on ${formatFloor(room.floor)} resold for $${val.toLocaleString()}!`);
@@ -2406,6 +2579,7 @@
         difficulty: this.difficulty,
         mapType: this.mapType,
         cheatsEnabled: this.cheatsEnabled,
+        settings: this.settings,
         bookmarks: this.bookmarks,
         cash: this.cash,
         loanBalance: this.loanBalance,
@@ -2450,6 +2624,7 @@
       this.difficulty = data.difficulty || 'normal';
       this.mapType = data.mapType || 'downtown';
       this.cheatsEnabled = !!data.cheatsEnabled;
+      this.settings = Object.assign({ fireInClosedRooms: false }, data.settings || {});
       this.bookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : [{ floor: 1, label: 'Main Lobby' }];
       this.cash = data.cash ?? CONFIG.START_CASH;
       this.loanBalance = data.loanBalance ?? 0;

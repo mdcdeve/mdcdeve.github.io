@@ -341,6 +341,18 @@
               const drawW = Math.min(tileW, x2 - sx);
               ctx.drawImage(this.assets.sheets.slabs, slabRect.x, slabRect.y, slabRect.w * (drawW / tileW), slabRect.h, sx, topY, drawW, fh);
             }
+            // Subtle open-truss scaffolding accents in unfilled spans between rooms (NEVER on Lobby or Sky Lobby floors!)
+            const isLobbyFloor = (f === 1) || (isSkyLobbyFloor(f) && (this.sim.roomsByFloor.get(idx) || []).some(rm => rm.type === 'skylobby'));
+            if (f > 1 && !isLobbyFloor && ASSET_ATLAS.transit && ASSET_ATLAS.transit.scaffolding && this.assets.ready.transit) {
+              const sc = ASSET_ATLAS.transit.scaffolding;
+              ctx.globalAlpha = 0.28;
+              const scW = Math.max(24, fh);
+              for (let sx = x1; sx < x2; sx += scW) {
+                const dw = Math.min(scW, x2 - sx);
+                ctx.drawImage(this.assets.sheets.transit, sc.x, sc.y, sc.w * (dw / scW), sc.h, sx, topY, dw, fh);
+              }
+              ctx.globalAlpha = 1;
+            }
             if (nightAlpha > 0.25 && f > 0) {
               ctx.fillStyle = `rgba(10, 18, 42, ${nightAlpha * 0.42})`;
               ctx.fillRect(x1, topY, x2 - x1, fh);
@@ -670,7 +682,17 @@
       const ffDeluxeRect = useFfDeluxe ? this.assets.getFastFoodDeluxeSpriteRect(r.variantIdx || 0) : null;
       const deluxeRect = (!venueDlxRect && !extraDlxRect && useDeluxeArt) ? this.assets.getDeluxeSpriteRect(r.type) : null;
       const ffRect = useFastFoodArt ? this.assets.getFastFoodSpriteRect(r.variantIdx || 0) : null;
-      const spriteRect = ffDeluxeRect || venueDlxRect || extraDlxRect || svcRect || lmRect || deluxeRect || ffRect || extraRect || ((this.assets && this.assets.mode !== 'vector' && this.assets.ready.rooms && this.overlay === 'none')
+      const useOffAnim = r.type === 'office' && !r.deluxe && isLit && this.assets && this.assets.mode !== 'vector' && this.assets.ready.officeAnim && ASSET_ATLAS.officeAnim && this.overlay === 'none';
+      const offAnimFrame = useOffAnim ? (Math.floor(nowSec * 1.2 + r.id * 1.7) % ASSET_ATLAS.officeAnim.length) : 0;
+      const offAnimRect = useOffAnim ? ASSET_ATLAS.officeAnim[offAnimFrame] : null;
+      const useCondoAnim = r.type === 'condo' && !r.deluxe && !r.vacant && isLit && this.assets && this.assets.mode !== 'vector' && this.assets.ready.condoAnim && ASSET_ATLAS.condoAnim && this.overlay === 'none';
+      const condoAnimFrame = useCondoAnim ? (Math.floor(nowSec * 0.9 + r.id * 2.3) % ASSET_ATLAS.condoAnim.length) : 0;
+      const condoAnimRect = useCondoAnim ? ASSET_ATLAS.condoAnim[condoAnimFrame] : null;
+      const useRestAnim = r.type === 'restaurant' && !r.deluxe && isLit && this.assets && this.assets.mode !== 'vector' && this.assets.ready.restaurantAnim && ASSET_ATLAS.restaurantAnim && this.overlay === 'none';
+      const restAnimRect = useRestAnim ? ASSET_ATLAS.restaurantAnim[Math.floor(nowSec * 1.1 + r.id * 1.9) % ASSET_ATLAS.restaurantAnim.length] : null;
+      const useHotAnim = def.isHotel && !r.deluxe && !r.dirty && isLit && this.assets && this.assets.mode !== 'vector' && this.assets.ready.hotelAnim && ASSET_ATLAS.hotelAnim && this.overlay === 'none';
+      const hotAnimRect = useHotAnim ? ASSET_ATLAS.hotelAnim[Math.floor(nowSec * 0.75 + r.id * 2.7) % ASSET_ATLAS.hotelAnim.length] : null;
+      const spriteRect = ffDeluxeRect || venueDlxRect || extraDlxRect || svcRect || lmRect || deluxeRect || offAnimRect || condoAnimRect || restAnimRect || hotAnimRect || ffRect || extraRect || ((this.assets && this.assets.mode !== 'vector' && this.assets.ready.rooms && this.overlay === 'none')
         ? this.assets.getRoomSpriteRect(r.type)
         : null);
       const activeSheet = ffDeluxeRect
@@ -680,11 +702,51 @@
             : (svcRect ? this.assets.sheets.roomsServices
               : (lmRect ? this.assets.sheets.roomsLandmarks
                 : (deluxeRect ? this.assets.sheets.roomsDeluxe
-                  : (ffRect ? this.assets.sheets.fastfood
-                    : (extraRect ? this.assets.sheets.roomsExtra
-                      : (this.assets ? this.assets.sheets.rooms : null))))))));
+                  : (offAnimRect ? this.assets.sheets.officeAnim
+                    : (condoAnimRect ? this.assets.sheets.condoAnim
+                      : (restAnimRect ? this.assets.sheets.restaurantAnim
+                        : (hotAnimRect ? this.assets.sheets.hotelAnim
+                          : (ffRect ? this.assets.sheets.fastfood
+                            : (extraRect ? this.assets.sheets.roomsExtra
+                              : (this.assets ? this.assets.sheets.rooms : null))))))))))));
 
-      if (r.type === 'skybridge' && this.overlay === 'none' && this.assets && this.assets.mode !== 'vector' && this.assets.ready.transit && ASSET_ATLAS.transit.skybridge) {
+      if ((r.type === 'lobby' || r.type === 'skylobby') && this.overlay === 'none' && this.assets && this.assets.mode !== 'vector' && this.assets.ready.lobbyTile && this.assets.sheets.lobbyTile) {
+        // Seamless horizontally repeatable Grand Lobby architectural tile!
+        const lt = this.assets.sheets.lobbyTile;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        // Scale tile cleanly to lobby height (so 1x, 2x, 3x lobbies stay crisp & proportionate!)
+        const tileW = Math.max(48, rh * (lt.naturalWidth / lt.naturalHeight));
+        for (let sx = pos.x; sx < pos.x + rw; sx += tileW) {
+          ctx.drawImage(lt, sx, pos.y + 1, tileW + 0.5, rh - 2);
+        }
+        // Single centered Grand Marble Reception Desk (only when wide enough, never repeated!)
+        if (rw >= 64 * this.zoom) {
+          const dw = Math.min(rw * 0.28, 62 * this.zoom);
+          const dh = Math.min(rh * 0.36, 15 * this.zoom);
+          const dx = pos.x + (rw - dw) * 0.5;
+          const dy = pos.y + rh - dh - 2;
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(dx, dy, dw, dh);
+          ctx.fillStyle = '#ca8a04';
+          ctx.fillRect(dx - 2, dy, dw + 4, Math.max(2, 3 * this.zoom));
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(dx, dy, dw, dh);
+        }
+        if (r.type === 'skylobby') {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+          ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
+        }
+        if (!isLit) {
+          ctx.fillStyle = 'rgba(10, 16, 32, 0.56)';
+          ctx.fillRect(pos.x + 1, pos.y + 1, rw - 2, rh - 2);
+        }
+        ctx.restore();
+      } else if (r.type === 'skybridge' && this.overlay === 'none' && this.assets && this.assets.mode !== 'vector' && this.assets.ready.transit && ASSET_ATLAS.transit.skybridge) {
         const sb = ASSET_ATLAS.transit.skybridge;
         ctx.save();
         ctx.imageSmoothingEnabled = false;
@@ -842,20 +904,7 @@
         }
       }
 
-      // Active Office Work & Typing Micro-Animation (flickering CRT glow + bobbing typing figures!)
-      if (r.type === 'office' && isLit && this.overlay === 'none' && this.zoom >= 0.55) {
-        const desks = Math.min(4, Math.max(1, r.workersInside || 1));
-        for (let d = 0; d < desks; d++) {
-          const dx = pos.x + rw * ((d + 0.5) / (desks + 0.3));
-          const typeBob = Math.sin(nowSec * 14 + d * 2.1 + r.id) > 0 ? 0 : -1.5;
-          // Subtle cyan CRT monitor screen pulse
-          ctx.fillStyle = (Math.floor(nowSec * 5 + d) % 2 === 0) ? 'rgba(125, 211, 252, 0.55)' : 'rgba(186, 230, 253, 0.35)';
-          ctx.fillRect(dx - 3 * this.zoom, pos.y + rh * 0.48, 5 * this.zoom, 3.5 * this.zoom);
-          // Animated typing hands / head bob
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(dx + 2.5 * this.zoom, pos.y + rh * 0.44 + typeBob, 3 * this.zoom, 3 * this.zoom);
-        }
-      }
+      // Office & Condo animations are now handled cleanly by 5-frame sprite sheets (no floating overlay dots!)
 
       // Q4 Winter Twinkling Christmas Tree inside Main Lobby!
       if (r.type === 'lobby' && this.sim.quarter === 4 && this.overlay === 'none' && r.id % 2 === 0) {
@@ -1212,6 +1261,24 @@
         ctx.lineWidth = 2;
         ctx.fillRect(pos.x, pos.y, tw * 4, fh);
         ctx.strokeRect(pos.x, pos.y, tw * 4, fh);
+        return;
+      }
+
+      if (mode === 'relocate') {
+        const rm = this.sim.roomById.get(itemId);
+        if (!rm) return;
+        const def = ROOM_DEFS[rm.type];
+        const chk = this.sim.canPlaceRoom(rm.type, x, floor, rm.id);
+        const pos = this.worldToScreen(x, floorToWorldIndex(floor) + def.height);
+        ctx.fillStyle = chk.ok ? 'rgba(56, 189, 248, 0.38)' : 'rgba(239, 68, 68, 0.38)';
+        ctx.strokeStyle = chk.ok ? '#38bdf8' : '#f87171';
+        ctx.lineWidth = 2;
+        ctx.fillRect(pos.x, pos.y, def.width * tw, def.height * fh);
+        ctx.strokeRect(pos.x, pos.y, def.width * tw, def.height * fh);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(chk.ok ? `Move ${getRoomDisplayName(rm)} here ($5,000)` : chk.reason, pos.x + 4, pos.y - 6);
         return;
       }
 

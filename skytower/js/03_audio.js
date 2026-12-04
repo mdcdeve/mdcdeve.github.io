@@ -24,6 +24,8 @@
         if (saved) this.customSlotMap = JSON.parse(saved);
       } catch (e) {}
       this.ambientGain = null;
+      this.ambientFilter = null;
+      this.elevHumGain = null;
       this.rainGain = null;
       this.initialized = false;
       this.lastDing = 0;
@@ -59,12 +61,27 @@
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.value = 280;
+        this.ambientFilter = filter;
         this.ambientGain = this.ctx.createGain();
         this.ambientGain.gain.value = this.muted ? 0 : 0.04 * this.ambVol;
         src.connect(filter);
         filter.connect(this.ambientGain);
         this.ambientGain.connect(this.ctx.destination);
         src.start();
+
+        // 1b. Subtle Mechanical Elevator Motor/Cable Hum (fades in when cars move & zoomed in!)
+        const hOsc = this.ctx.createOscillator();
+        hOsc.type = 'triangle';
+        hOsc.frequency.value = 96;
+        const hFlt = this.ctx.createBiquadFilter();
+        hFlt.type = 'lowpass';
+        hFlt.frequency.value = 180;
+        this.elevHumGain = this.ctx.createGain();
+        this.elevHumGain.gain.value = 0;
+        hOsc.connect(hFlt);
+        hFlt.connect(this.elevHumGain);
+        this.elevHumGain.connect(this.ctx.destination);
+        hOsc.start();
 
         // 2. Dynamic Rain Ambient Layer (faded in during rainy weather)
         const rainBuf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
@@ -226,6 +243,27 @@
       if (!this.ambientGain || !this.ctx || this.muted) return;
       const target = Math.max(0.012, Math.min(0.08, (0.02 + zoom * 0.022) * this.ambVol));
       this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.2);
+    }
+
+    updateDynamicMix(zoom, camY, activeAgents, movingCars) {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      if (this.muted) {
+        if (this.elevHumGain) this.elevHumGain.gain.setTargetAtTime(0, now, 0.15);
+        return;
+      }
+      if (this.ambientGain && this.ambientFilter) {
+        const crowdFactor = Math.min(1, activeAgents / 80);
+        const altFactor = Math.max(0, Math.min(1, camY / 45));
+        const gTarget = Math.max(0.01, Math.min(0.095, (0.018 + zoom * 0.02 + crowdFactor * 0.028 * (1 - altFactor * 0.5)) * this.ambVol));
+        const fTarget = 220 + (1 - altFactor) * (180 + crowdFactor * 260) + altFactor * 420;
+        this.ambientGain.gain.setTargetAtTime(gTarget, now, 0.3);
+        this.ambientFilter.frequency.setTargetAtTime(fTarget, now, 0.3);
+      }
+      if (this.elevHumGain) {
+        const hTarget = movingCars > 0 ? Math.min(0.032, (0.008 + movingCars * 0.004) * Math.min(1.3, zoom) * this.ambVol) : 0;
+        this.elevHumGain.gain.setTargetAtTime(hTarget, now, 0.22);
+      }
     }
 
     setWeather(weather) {
